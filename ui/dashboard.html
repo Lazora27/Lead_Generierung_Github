@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Partnership Intent & Lead Compliance Dashboard (§ 7 UWG)</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #0f172a;
+            --surface: #1e293b;
+            --surface-hover: #334155;
+            --border: #334155;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --green: #10b981;
+            --green-bg: rgba(16, 185, 129, 0.15);
+            --yellow: #f59e0b;
+            --yellow-bg: rgba(245, 158, 11, 0.15);
+            --red: #ef4444;
+            --red-bg: rgba(239, 68, 68, 0.15);
+            --accent: #3b82f6;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Inter', -apple-system, sans-serif;
+            background-color: var(--bg);
+            color: var(--text-main);
+            min-height: 100vh;
+            padding: 24px;
+        }
+
+        .container { max-width: 1400px; margin: 0 auto; }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 24px;
+            padding-bottom: 20px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .header-title h1 { font-size: 24px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+        .header-title p { color: var(--text-muted); font-size: 14px; margin-top: 4px; }
+
+        .stat-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+
+        .stat-card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 18px;
+            position: relative;
+        }
+        .stat-card .val { font-size: 28px; font-weight: 700; margin-top: 6px; }
+        .stat-card .lbl { font-size: 13px; color: var(--text-muted); font-weight: 500; }
+        .stat-card.green .val { color: var(--green); }
+        .stat-card.yellow .val { color: var(--yellow); }
+        .stat-card.red .val { color: var(--red); }
+
+        .controls {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 16px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 20px;
+        }
+
+        .search-box {
+            flex: 1;
+            min-width: 280px;
+            position: relative;
+        }
+        .search-box input {
+            width: 100%;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 10px 14px;
+            color: var(--text-main);
+            font-size: 14px;
+            outline: none;
+        }
+        .search-box input:focus { border-color: var(--accent); }
+
+        .filter-group { display: flex; gap: 8px; }
+        .btn-filter {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            padding: 8px 14px;
+            border-radius: 8px;
+            font-size: 13px;
+            cursor: pointer;
+            font-weight: 500;
+            transition: all 0.2s;
+        }
+        .btn-filter:hover { background: var(--surface-hover); color: var(--text-main); }
+        .btn-filter.active { background: var(--accent); color: white; border-color: var(--accent); }
+
+        .table-wrap {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            overflow: hidden;
+        }
+        table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
+        th { background: #162032; padding: 14px 16px; font-size: 12px; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.5px; border-bottom: 1px solid var(--border); }
+        td { padding: 14px 16px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+        tr:hover { background: rgba(255, 255, 255, 0.02); }
+
+        .badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        .badge.green { background: var(--green-bg); color: var(--green); }
+        .badge.yellow { background: var(--yellow-bg); color: var(--yellow); }
+        .badge.red { background: var(--red-bg); color: var(--red); }
+
+        .score-pill {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 42px;
+            height: 26px;
+            border-radius: 6px;
+            font-weight: 700;
+            font-size: 13px;
+        }
+        .score-pill.high { background: var(--green-bg); color: var(--green); border: 1px solid var(--green); }
+        .score-pill.mid { background: var(--yellow-bg); color: var(--yellow); border: 1px solid var(--yellow); }
+        .score-pill.low { background: var(--red-bg); color: var(--red); border: 1px solid var(--red); }
+
+        .btn-action {
+            background: transparent;
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            padding: 6px 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 12px;
+            transition: all 0.2s;
+        }
+        .btn-action:hover { background: var(--surface-hover); color: var(--text-main); }
+
+        /* Modal */
+        .modal-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0, 0, 0, 0.7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            visibility: hidden;
+            opacity: 0;
+            transition: all 0.2s;
+        }
+        .modal-overlay.active { visibility: visible; opacity: 1; }
+        .modal-content {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            width: 90%;
+            max-width: 650px;
+            padding: 24px;
+            max-height: 85vh;
+            overflow-y: auto;
+        }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+        .modal-close { background: transparent; border: none; font-size: 22px; color: var(--text-muted); cursor: pointer; }
+        .audit-section { margin-top: 14px; background: var(--bg); padding: 12px; border-radius: 8px; border: 1px solid var(--border); }
+        .audit-label { font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 600; margin-bottom: 4px; }
+        .audit-value { font-size: 13px; line-height: 1.5; color: var(--text-main); }
+
+        .quote-box {
+            border-left: 3px solid var(--accent);
+            padding-left: 12px;
+            font-style: italic;
+            color: #cbd5e1;
+            margin-top: 4px;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <div class="header-title">
+            <h1>🛡️ Partnership Intent & Compliance Engine</h1>
+            <p>Rechtssichere B2B-Kooperationsakquise nach § 7 Abs. 2 Nr. 2 UWG · 100-Punkte Audit-Modell</p>
+        </div>
+        <div>
+            <button class="btn-filter active" onclick="loadSampleData()">🔄 Daten aktualisieren</button>
+        </div>
+    </header>
+
+    <div class="stat-grid">
+        <div class="stat-card">
+            <div class="lbl">Erfasste Leads</div>
+            <div class="val" id="stat-total">0</div>
+        </div>
+        <div class="stat-card green">
+            <div class="lbl">🟢 Freigegeben (Sehr gut)</div>
+            <div class="val" id="stat-green">0</div>
+        </div>
+        <div class="stat-card yellow">
+            <div class="lbl">🟡 Prüfung nötig</div>
+            <div class="val" id="stat-yellow">0</div>
+        </div>
+        <div class="stat-card red">
+            <div class="lbl">🔴 Blockiert (UWG-Risiko)</div>
+            <div class="val" id="stat-red">0</div>
+        </div>
+        <div class="stat-card">
+            <div class="lbl">Ø Intent Score</div>
+            <div class="val" id="stat-avg">0</div>
+        </div>
+    </div>
+
+    <div class="controls">
+        <div class="search-box">
+            <input type="text" id="searchInput" placeholder="Suche nach Creator, E-Mail oder Statement..." oninput="filterData()">
+        </div>
+        <div class="filter-group">
+            <button class="btn-filter active" data-filter="ALL" onclick="setCategoryFilter('ALL', this)">Alle</button>
+            <button class="btn-filter" data-filter="GREEN" onclick="setCategoryFilter('GREEN', this)">🟢 Freigegeben</button>
+            <button class="btn-filter" data-filter="YELLOW" onclick="setCategoryFilter('YELLOW', this)">🟡 Prüfung</button>
+            <button class="btn-filter" data-filter="RED" onclick="setCategoryFilter('RED', this)">🔴 Blockiert</button>
+        </div>
+    </div>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Score</th>
+                    <th>Status</th>
+                    <th>Creator</th>
+                    <th>Plattform</th>
+                    <th>E-Mail</th>
+                    <th>Partnership Statement (Wortlaut)</th>
+                    <th>Aktion</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody">
+                <!-- Rows rendered via JS -->
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Audit Modal -->
+<div class="modal-overlay" id="auditModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3 id="modalTitle">Audit-Nachweis (§ 7 UWG)</h3>
+            <button class="modal-close" onclick="closeModal()">&times;</button>
+        </div>
+        <div id="modalBody"></div>
+    </div>
+</div>
+
+<script>
+let leadsData = [];
+let currentCategory = 'ALL';
+
+async function loadSampleData() {
+    try {
+        const res = await fetch('../data/leads.json');
+        if (res.ok) {
+            leadsData = await res.json();
+            render();
+            return;
+        }
+    } catch(e) {}
+    
+    // Fallback sample data representing the exact criteria from the prompt
+    leadsData = [
+        {
+            id: 1,
+            creator_name: "TradingEdge Academy",
+            platform: "YouTube",
+            business_email: "partnerships@tradingedge.com",
+            partnership_statement: "Please email me your content partnership proposals to partnerships@tradingedge.com",
+            proof_snippet: "...Welcome to my trading channel. Please email me your content partnership proposals to partnerships@tradingedge.com for research collaborations...",
+            source_url: "https://youtube.com/@tradingedge/about",
+            partnership_type: "Content Partnership",
+            partnership_intent_score: 95,
+            legal_category: "GREEN",
+            legal_review_status: "Approved",
+            discovery_date: "2026-11-24",
+            notes: "🟢 FREIGEGEBEN: Explizite Aufforderung zur Zusendung von Kooperationsangeboten per E-Mail gem. § 7 Abs. 2 Nr. 2 UWG."
+        },
+        {
+            id: 2,
+            creator_name: "QuantData Daily",
+            platform: "YouTube",
+            business_email: "research@quantdatadaily.io",
+            partnership_statement: "Looking for research and data partnerships. Send datasets and analytics to our team.",
+            proof_snippet: "...QuantData Daily brings backtest research. Looking for research and data partnerships. Send datasets and analytics to our team...",
+            source_url: "https://youtube.com/@quantdata/about",
+            partnership_type: "Research & Data Partnership",
+            partnership_intent_score: 90,
+            legal_category: "GREEN",
+            legal_review_status: "Approved",
+            discovery_date: "2026-11-24",
+            notes: "🟢 FREIGEGEBEN: Konkrete Einladung zu Daten-/Research-Kooperationen."
+        },
+        {
+            id: 3,
+            creator_name: "MacroProp Trader",
+            platform: "YouTube",
+            business_email: "collab@macroprop.com",
+            partnership_statement: "Open for collaborations and partnership inquiries.",
+            proof_snippet: "...Forex & Futures macro reviews. Open for collaborations and partnership inquiries. Contact below...",
+            source_url: "https://youtube.com/@macroprop/about",
+            partnership_type: "General Collaboration",
+            partnership_intent_score: 68,
+            legal_category: "GREEN",
+            legal_review_status: "Approved",
+            discovery_date: "2026-11-24",
+            notes: "🟢 FREIGEGEBEN: Vielversprechende Einladung zu Kooperationen."
+        },
+        {
+            id: 4,
+            creator_name: "CryptoInsights Hub",
+            platform: "Instagram",
+            business_email: "business@cryptoinsights.org",
+            partnership_statement: "Open for business. Inquiries to email.",
+            proof_snippet: "...Daily crypto chart analysis. Open for business. Inquiries to email...",
+            source_url: "https://instagram.com/cryptoinsights",
+            partnership_type: "General Collaboration",
+            partnership_intent_score: 45,
+            legal_category: "YELLOW",
+            legal_review_status: "Pending Review",
+            discovery_date: "2026-11-24",
+            notes: "🟡 MANUELLE PRÜFUNG: 'Open for business' ist zu allgemein. Kann sich auf Dienstleistungen beziehen."
+        },
+        {
+            id: 5,
+            creator_name: "Junior Trader Dev",
+            platform: "LinkedIn",
+            business_email: "dev@juniortrader.com",
+            partnership_statement: "Open for work. Looking for trading analyst positions.",
+            proof_snippet: "...Python quant programmer. Open for work. Looking for trading analyst positions...",
+            source_url: "https://linkedin.com/in/juniortrader",
+            partnership_type: "Unknown / Unclear",
+            partnership_intent_score: 5,
+            legal_category: "RED",
+            legal_review_status: "Rejected",
+            discovery_date: "2026-11-24",
+            notes: "🔴 BLOCKIERT: Bezieht sich auf Arbeitssuche. Eine Kooperations-E-Mail wäre unzulässig."
+        },
+        {
+            id: 6,
+            creator_name: "Forex Scalper Pro",
+            platform: "YouTube",
+            business_email: "contact@forexscalper.com",
+            partnership_statement: "Business email: contact@forexscalper.com - NO UNSOLICITED OFFERS.",
+            proof_snippet: "...Live trading streams daily. Business email: contact@forexscalper.com - NO UNSOLICITED OFFERS. NO MARKETING...",
+            source_url: "https://youtube.com/@forexscalper/about",
+            partnership_type: "Unknown / Unclear",
+            partnership_intent_score: 0,
+            legal_category: "RED",
+            legal_review_status: "Rejected",
+            discovery_date: "2026-11-24",
+            notes: "🔴 STRENG BLOCKIERT: Ausdrücklicher Widerspruch (No unsolicited offers)."
+        }
+    ];
+    render();
+}
+
+function render() {
+    updateStats();
+    filterData();
+}
+
+function updateStats() {
+    const total = leadsData.length;
+    const green = leadsData.filter(x => x.legal_category === 'GREEN').length;
+    const yellow = leadsData.filter(x => x.legal_category === 'YELLOW').length;
+    const red = leadsData.filter(x => x.legal_category === 'RED').length;
+    const avg = total > 0 ? (leadsData.reduce((a, b) => a + b.partnership_intent_score, 0) / total).toFixed(1) : 0;
+
+    document.getElementById('stat-total').innerText = total;
+    document.getElementById('stat-green').innerText = green;
+    document.getElementById('stat-yellow').innerText = yellow;
+    document.getElementById('stat-red').innerText = red;
+    document.getElementById('stat-avg').innerText = avg + '/100';
+}
+
+function setCategoryFilter(cat, btn) {
+    currentCategory = cat;
+    document.querySelectorAll('.btn-filter').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    filterData();
+}
+
+function filterData() {
+    const term = document.getElementById('searchInput').value.toLowerCase();
+    const tbody = document.getElementById('tableBody');
+    tbody.innerHTML = '';
+
+    const filtered = leadsData.filter(l => {
+        const matchCat = currentCategory === 'ALL' || l.legal_category === currentCategory;
+        const matchTerm = !term ||
+            l.creator_name.toLowerCase().includes(term) ||
+            l.business_email.toLowerCase().includes(term) ||
+            l.partnership_statement.toLowerCase().includes(term);
+        return matchCat && matchTerm;
+    });
+
+    filtered.forEach(lead => {
+        const tr = document.createElement('tr');
+        
+        // Score Pill
+        let scoreClass = 'low';
+        if (lead.partnership_intent_score >= 65) scoreClass = 'high';
+        else if (lead.partnership_intent_score >= 35) scoreClass = 'mid';
+
+        // Badge
+        let badgeHtml = '';
+        if (lead.legal_category === 'GREEN') badgeHtml = `<span class="badge green">🟢 Freigegeben</span>`;
+        else if (lead.legal_category === 'YELLOW') badgeHtml = `<span class="badge yellow">🟡 Prüfung</span>`;
+        else badgeHtml = `<span class="badge red">🔴 Blockiert</span>`;
+
+        tr.innerHTML = `
+            <td><span class="score-pill ${scoreClass}">${lead.partnership_intent_score}</span></td>
+            <td>${badgeHtml}</td>
+            <td><strong>${escapeHtml(lead.creator_name)}</strong></td>
+            <td><span style="color:var(--text-muted)">${escapeHtml(lead.platform)}</span></td>
+            <td><code>${escapeHtml(lead.business_email || '–')}</code></td>
+            <td style="max-width:320px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtml(lead.partnership_statement)}">
+                "${escapeHtml(lead.partnership_statement)}"
+            </td>
+            <td>
+                <button class="btn-action" onclick="showAuditModal(${lead.id})">🔍 Nachweis</button>
+            </td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+function showAuditModal(leadId) {
+    const lead = leadsData.find(x => x.id === leadId);
+    if (!lead) return;
+
+    document.getElementById('modalTitle').innerText = `Compliance-Akte: ${lead.creator_name}`;
+    const body = document.getElementById('modalBody');
+    body.innerHTML = `
+        <div class="audit-section">
+            <div class="audit-label">Status & Intent Score</div>
+            <div class="audit-value" style="display:flex; gap:12px; align-items:center;">
+                <span class="score-pill ${lead.partnership_intent_score >= 65 ? 'high' : (lead.partnership_intent_score >= 35 ? 'mid' : 'low')}">${lead.partnership_intent_score}/100</span>
+                <strong>Kategorie: ${lead.legal_category}</strong> · Review: <em>${lead.legal_review_status}</em>
+            </div>
+        </div>
+
+        <div class="audit-section">
+            <div class="audit-label">Exakter Wortlaut der Einladung (Partnership Statement)</div>
+            <div class="quote-box">"${escapeHtml(lead.partnership_statement)}"</div>
+        </div>
+
+        <div class="audit-section">
+            <div class="audit-label">Kontext-Auszug (Proof Snippet)</div>
+            <div class="audit-value" style="font-family:monospace; font-size:12px; background:rgba(0,0,0,0.3); padding:8px; border-radius:4px;">
+                ${escapeHtml(lead.proof_snippet || 'Kein Kontextauszug vorhanden.')}
+            </div>
+        </div>
+
+        <div class="audit-section">
+            <div class="audit-label">Herkunft & E-Mail</div>
+            <div class="audit-value">
+                <strong>E-Mail:</strong> <code>${escapeHtml(lead.business_email)}</code><br>
+                <strong>Quelle:</strong> <a href="${escapeHtml(lead.source_url)}" target="_blank" style="color:var(--accent); text-decoration:none;">${escapeHtml(lead.source_url)}</a><br>
+                <strong>Erfasst am:</strong> ${escapeHtml(lead.discovery_date)}
+            </div>
+        </div>
+
+        <div class="audit-section" style="border-left: 3px solid ${lead.legal_category === 'GREEN' ? 'var(--green)' : (lead.legal_category === 'YELLOW' ? 'var(--yellow)' : 'var(--red)')};">
+            <div class="audit-label">Rechtliche Begründung (§ 7 UWG)</div>
+            <div class="audit-value">${escapeHtml(lead.notes || 'Keine zusätzlichen Notizen.')}</div>
+        </div>
+    `;
+    document.getElementById('auditModal').classList.add('active');
+}
+
+function closeModal() {
+    document.getElementById('auditModal').classList.remove('active');
+}
+
+function escapeHtml(str) {
+    if (!str) return '';
+    return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+window.onload = loadSampleData;
+</script>
+</body>
+</html>

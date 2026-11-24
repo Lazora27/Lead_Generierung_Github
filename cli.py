@@ -1,0 +1,232 @@
+"""
+Command Line Interface for the Partnership Intent & Compliance Engine.
+"""
+import argparse
+import sys
+import webbrowser
+from http.server import HTTPServer, SimpleHTTPRequestHandler
+from pathlib import Path
+from rich.console import Console
+from rich.table import Table
+from rich.panel import Panel
+
+from core.models import Platform, LegalCategory
+from core.intent_scorer import PartnershipIntentScorer
+from database.storage import LeadRepository
+from pipeline.lead_engine import LeadGenerationEngine
+from pipeline.query_generator import QueryGenerator
+from config.settings import default_settings
+from config.keywords import SEARCH_KEYWORDS
+
+console = Console()
+
+
+def cmd_test_statement(statement: str, email: str = "partner@example.com"):
+    """
+    Evaluates any statement or bio on the fly and prints a rich legal breakdown.
+    """
+    scorer = PartnershipIntentScorer()
+    res = scorer.evaluate(text=statement, detected_email=email)
+
+    table = Table(title="📊 Partnership Intent Score Aufschlüsselung (100 Pkt. Max)", border_style="cyan")
+    table.add_column("Kriterium", style="bold")
+    table.add_column("Max", justify="center")
+    table.add_column("Erreicht", justify="center", style="bold green")
+
+    b = res.breakdown
+    table.add_row("Ausdrückliche Einladung zu Kooperationen", "25", str(b.invitation_to_collaborate))
+    table.add_row("Ausdrückliche Einladung per E-Mail", "25", str(b.invitation_via_email))
+    table.add_row("Interesse an Content-Partnerschaften", "20", str(b.content_partnership_interest))
+    table.add_row("Interesse an Research und Daten", "15", str(b.research_and_data_interest))
+    table.add_row("Passende Zielgruppe (Trading/Finance)", "10", str(b.niche_relevance))
+    table.add_row("Aktualität der Einladung", "5", str(b.recency_bonus))
+    table.add_section()
+    table.add_row("GESAMTERGEBNIS", "100", f"{res.score} Punkte")
+
+    console.print(table)
+
+    badge = "[bold green]🟢 KATEGORIE GRÜN (Freigegeben)[/]" if res.category == LegalCategory.GREEN else (
+        "[bold yellow]🟡 KATEGORIE GELB (Prüfung nötig)[/]" if res.category == LegalCategory.YELLOW else
+        "[bold red]🔴 KATEGORIE ROT (Blockiert)[/]"
+    )
+
+    console.print(Panel(
+        f"{badge}\n\n[bold]Rechtliche Begründung (§ 7 UWG):[/]\n{res.legal_justification}\n\n"
+        f"[bold]Erkannte Phrasen:[/]\n- " + ("\n- ".join(res.matched_phrases) if res.matched_phrases else "Keine"),
+        title="Juristisches Prüfergebnis"
+    ))
+
+
+def cmd_seed_demo():
+    """
+    Seeds database with exemplary creator profiles representing all legal tiers.
+    """
+    engine = LeadGenerationEngine()
+    demo_profiles = [
+        {
+            "creator_name": "TradingEdge Insights",
+            "platform": Platform.YOUTUBE,
+            "raw_bio_text": "Daily Prop Trading & Market analysis. Please email me your content partnership proposals to partnerships@tradingedge.com. Open to research data.",
+            "source_url": "https://youtube.com/@tradingedge/about",
+            "explicit_email": "partnerships@tradingedge.com",
+            "niche": "Trading"
+        },
+        {
+            "creator_name": "QuantData Research",
+            "platform": Platform.WEBSITE,
+            "raw_bio_text": "Quantitative trading research and statistics. Looking for research and data partnerships. Submit your research or backtest data to data@quantresearch.io.",
+            "source_url": "https://quantresearch.io/collaborate",
+            "explicit_email": "data@quantresearch.io",
+            "niche": "Trading"
+        },
+        {
+            "creator_name": "Forex DayTrader Community",
+            "platform": Platform.YOUTUBE,
+            "raw_bio_text": "Live trading streams every morning. Send me useful trading resources for my community to contact@forexdaytrader.com.",
+            "source_url": "https://youtube.com/@forexdaytrader/about",
+            "explicit_email": "contact@forexdaytrader.com",
+            "niche": "Forex"
+        },
+        {
+            "creator_name": "CryptoBull Daily",
+            "platform": Platform.INSTAGRAM,
+            "raw_bio_text": "Crypto market trends & Bitcoin updates. Open for business. Inquiries welcome at business@cryptobull.com.",
+            "source_url": "https://instagram.com/cryptobull",
+            "explicit_email": "business@cryptobull.com",
+            "niche": "Crypto"
+        },
+        {
+            "creator_name": "Python Quant Dev",
+            "platform": Platform.LINKEDIN,
+            "raw_bio_text": "Algorithmic trader & backtester. Open for work. Seeking full-time quant analyst roles. Email: alex@quantdev.com.",
+            "source_url": "https://linkedin.com/in/quantdev",
+            "explicit_email": "alex@quantdev.com",
+            "niche": "Trading"
+        },
+        {
+            "creator_name": "Scalping Pro",
+            "platform": Platform.YOUTUBE,
+            "raw_bio_text": "Scalping setups for futures. Business email: scalper@pro.com. NO UNSOLICITED OFFERS. NO MARKETING.",
+            "source_url": "https://youtube.com/@scalpingpro/about",
+            "explicit_email": "scalper@pro.com",
+            "niche": "Futures"
+        }
+    ]
+
+    console.print(f"[cyan]Verarbeite {len(demo_profiles)} Test-Profile durch die Lead Engine...[/]")
+    leads = engine.batch_process(demo_profiles)
+    console.print(f"[green]Erfolgreich {len(leads)} Leads analysiert, bewertet und in die Datenbank geschrieben![/]")
+
+
+def cmd_stats():
+    repo = LeadRepository()
+    stats = repo.get_stats()
+    table = Table(title="📈 Datenbank Statistik & Compliance Status", border_style="green")
+    table.add_column("Metrik", style="bold")
+    table.add_column("Wert", justify="center", style="cyan")
+
+    table.add_row("Gesamt Leads", str(stats["total"]))
+    table.add_row("🟢 Freigegeben (GRÜN)", str(stats["green"]))
+    table.add_row("🟡 Manuelle Prüfung (GELB)", str(stats["yellow"]))
+    table.add_row("🔴 Blockiert (ROT)", str(stats["red"]))
+    table.add_row("Ø Partnership Intent Score", f"{stats['average_score']}/100")
+    table.add_row("Eingetragene Opt-Outs", str(stats["opt_outs"]))
+    console.print(table)
+
+
+def cmd_export():
+    repo = LeadRepository()
+    json_path = default_settings.data_dir / "leads.json"
+    csv_path = default_settings.exports_dir / "leads_compliance_export.csv"
+    
+    n_json = repo.export_to_json(json_path)
+    n_csv = repo.export_to_csv(csv_path)
+
+    console.print(f"[green]✓ Exportiert: {n_json} Leads nach {json_path}[/]")
+    console.print(f"[green]✓ Exportiert: {n_csv} Leads nach {csv_path}[/]")
+
+
+def cmd_optout(email: str):
+    repo = LeadRepository()
+    repo.register_opt_out(email)
+    console.print(f"[red]✓ Opt-Out erfolgreich registriert für: {email}[/]")
+    console.print("[dim]Alle zukünftigen und bestehenden Datensätze dieser E-Mail wurden dauerhaft blockiert.[/]")
+
+
+def cmd_queries():
+    console.print("[bold cyan]Generierte Google / YouTube Suchabfragen für Lead-Discovery:[/]")
+    queries = QueryGenerator.generate_google_queries("Trading", "youtube.com")
+    for i, q in enumerate(queries, 1):
+        console.print(f"[dim]{i:2d}.[/] {q}")
+
+
+def cmd_serve(port: int = 8088):
+    cmd_export()
+    ui_dir = Path(__file__).parent / "ui"
+    
+    class Handler(SimpleHTTPRequestHandler):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, directory=str(ui_dir), **kwargs)
+
+    server = HTTPServer(("127.0.0.1", port), Handler)
+    url = f"http://127.0.0.1:{port}/dashboard.html"
+    console.print(f"[bold green]🚀 Dashboard gestartet auf {url}[/]")
+    console.print("[dim]Drücke Strg+C zum Beenden.[/]")
+    try:
+        webbrowser.open(url)
+        server.serve_forever()
+    except KeyboardInterrupt:
+        console.print("\n[yellow]Dashboard beendet.[/]")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Lead Generation & Partnership Intent Engine (§ 7 UWG)")
+    subparsers = parser.add_subparsers(dest="command")
+
+    # test-statement
+    p_test = subparsers.add_parser("test", help="Testet ein Kooperations-Statement auf Score & UWG-Eignung")
+    p_test.add_argument("statement", type=str, help="Wortlaut der Bio / Einladung")
+    p_test.add_argument("--email", type=str, default="partner@trading.com", help="Erkannte E-Mail")
+
+    # seed
+    subparsers.add_parser("seed", help="Füllt die Datenbank mit Muster-Profilen für Testzwecke")
+
+    # stats
+    subparsers.add_parser("stats", help="Zeigt aktuelle Kennzahlen und Compliance-Statistiken")
+
+    # export
+    subparsers.add_parser("export", help="Exportiert alle Leads nach JSON und CSV")
+
+    # queries
+    subparsers.add_parser("queries", help="Listet generierte Suchabfragen für die Akquise auf")
+
+    # optout
+    p_opt = subparsers.add_parser("optout", help="Registriert einen Werbewiderspruch (Opt-out)")
+    p_opt.add_argument("email", type=str, help="E-Mail-Adresse des Creators")
+
+    # dashboard
+    p_serve = subparsers.add_parser("dashboard", help="Startet das interaktive Web Dashboard")
+    p_serve.add_argument("--port", type=int, default=8088)
+
+    args = parser.parse_args()
+
+    if args.command == "test":
+        cmd_test_statement(args.statement, args.email)
+    elif args.command == "seed":
+        cmd_seed_demo()
+    elif args.command == "stats":
+        cmd_stats()
+    elif args.command == "export":
+        cmd_export()
+    elif args.command == "queries":
+        cmd_queries()
+    elif args.command == "optout":
+        cmd_optout(args.email)
+    elif args.command == "dashboard":
+        cmd_serve(args.port)
+    else:
+        parser.print_help()
+
+
+if __name__ == "__main__":
+    main()

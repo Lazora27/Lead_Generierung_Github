@@ -1,0 +1,198 @@
+"""
+Partnership Intent Scorer.
+Evaluates bio texts, profile descriptions, and statements against § 7 UWG legal criteria
+and computes the 100-point Partnership Intent Score.
+"""
+import re
+from typing import List, Tuple, Dict, Any, Optional
+from config.settings import default_settings
+from config.keywords import PHRASE_SUITABILITY, NICHE_KEYWORDS
+from .models import IntentScoreBreakdown, ScoringResult, LegalCategory, PartnershipType
+
+
+class PartnershipIntentScorer:
+    """
+    Evaluates text descriptions and statements to calculate the Partnership Intent Score.
+    """
+
+    def __init__(self, settings=None):
+        self.settings = settings or default_settings
+        self.weights = self.settings.scoring_weights
+        self.thresholds = self.settings.thresholds
+
+    def evaluate(
+        self,
+        text: str,
+        detected_email: Optional[str] = None,
+        source_is_recent: bool = True,
+        creator_niche: Optional[str] = None
+    ) -> ScoringResult:
+        """
+        Calculates the score and categorizes the lead into Green, Yellow, or Red.
+        """
+        if not text:
+            return ScoringResult(
+                score=0,
+                category=LegalCategory.RED,
+                breakdown=IntentScoreBreakdown(),
+                rejection_reasons=["Kein Profiltext oder Kooperations-Statement vorhanden."],
+                legal_justification="Keinerlei Anhaltspunkte für eine Einwilligung oder Einladung nach § 7 Abs. 2 Nr. 2 UWG."
+            )
+
+        text_lower = text.lower().strip()
+        matched_phrases = []
+        rejection_reasons = []
+
+        # 1. HARD BLOCK / NEGATIVE CHECKS
+        # Check for explicit opt-outs or prohibitions
+        if re.search(r'\b(no unsolicited|no promo|no marketing|keine werbung|keine angebote|no sales|do not email)\b', text_lower):
+            matched_phrases.append("Explicit refusal / No unsolicited offers")
+            rejection_reasons.append("Ausdrücklicher Widerspruch gegen Werbe- oder Akquise-Mails im Profil vorhanden.")
+            return ScoringResult(
+                score=0,
+                category=LegalCategory.RED,
+                breakdown=IntentScoreBreakdown(invitation_to_collaborate=-100),
+                matched_phrases=matched_phrases,
+                rejection_reasons=rejection_reasons,
+                legal_justification="STRENG BLOCKIERT: Der Creator verbietet unaufgeforderte Kontaktaufnahmen explizit (§ 7 Abs. 1 UWG)."
+            )
+
+        # Check for job search ("Open for work")
+        is_job_seeker = bool(re.search(r'\b(open for work|looking for a job|seeking employment|hire me|open to work)\b', text_lower))
+        if is_job_seeker and not any(k in text_lower for k in ["partnership", "collaboration", "kooperation"]):
+            matched_phrases.append("Open for work")
+            rejection_reasons.append("Profil signalisiert Arbeitssuche (Open for work), keine geschäftliche Partnerschaftseinladung.")
+            return ScoringResult(
+                score=5,
+                category=LegalCategory.RED,
+                breakdown=IntentScoreBreakdown(niche_relevance=5),
+                matched_phrases=matched_phrases,
+                rejection_reasons=rejection_reasons,
+                legal_justification="ABGELEHNT: 'Open for work' bezieht sich auf Arbeitssuche. Eine B2B-Kooperationsanfrage wäre abmahnfähig."
+            )
+
+        # Check if text is ONLY an Impressum / Legal Imprint
+        if "impressum" in text_lower and not any(k in text_lower for k in ["partner", "collab", "kooperat", "proposal", "inquir"]):
+            matched_phrases.append("Impressum only")
+            rejection_reasons.append("Nur Impressums-Pflichtangaben ohne Kooperationseinladung.")
+            return ScoringResult(
+                score=0,
+                category=LegalCategory.RED,
+                breakdown=IntentScoreBreakdown(),
+                matched_phrases=matched_phrases,
+                rejection_reasons=rejection_reasons,
+                legal_justification="ABGELEHNT: Gesetzliche Impressumsangaben stellen nach ständiger BGH-Rechtsprechung keine Einwilligung dar."
+            )
+
+        # 2. SCORING CRITERIA EVALUATION
+
+        # Criterion 1: Ausdrückliche Einladung zu Kooperationen (max 25)
+        score_collab = 0
+        if re.search(r'\b(partnership proposals?|research (and|&) data partnerships?|content (and|&) research partners?|content partnerships?|accepting content submissions?|partners? proposals?)\b', text_lower):
+            score_collab = 25
+            matched_phrases.append("Spezifische Kooperations- / Content-Einladung")
+        elif re.search(r'\b(open for collaborations?|looking for (content |research )?partners(hips)?|open to partnerships?|seeking business partners?|collaboration inquiries?|partnership inquiries?)\b', text_lower):
+            score_collab = 20
+            matched_phrases.append("Allgemeine Partnerschafts-/Kollaborationseinladung")
+        elif re.search(r'\b(business inquiries welcome|open for business|open for sponsorships?|proposals welcome)\b', text_lower):
+            score_collab = 10
+            matched_phrases.append("Allgemeine geschäftliche Offenheit")
+        elif re.search(r'\b(contact me|get in touch|reach out)\b', text_lower):
+            score_collab = 5
+            matched_phrases.append("Allgemeiner Kontaktaufruf")
+
+        # Criterion 2: Ausdrückliche Einladung per E-Mail (max 25)
+        score_email = 0
+        if re.search(r'\b(email me your|send (your )?proposals? to|email for partnerships?|business inquiries to|inquiries please email|send .*?to my (business )?email)\b', text_lower):
+            score_email = 25
+            matched_phrases.append("Explizite Aufforderung zur E-Mail-Zusendung")
+        elif re.search(r'\b(for inquiries|contact at|business email|collab@|partnerships?@|sponsor@)\b', text_lower) or detected_email:
+            score_email = 15
+            matched_phrases.append("Geschäftliche E-Mail-Adresse im Profil angegeben")
+        else:
+            score_email = 0
+
+        # Criterion 3: Interesse an Content-Partnerschaften (max 20)
+        score_content = 0
+        if re.search(r'\b(content (and|&) research|content partnerships?|content partners?|content submissions?|useful trading resources|guest contributions?|editorial submissions?|submit your content)\b', text_lower):
+            score_content = 20
+            matched_phrases.append("Klares Interesse an Content- & Community-Partnerschaften")
+        elif re.search(r'\b(content|media|youtube collab|guest post|podcast guest)\b', text_lower):
+            score_content = 10
+            matched_phrases.append("Allgemeine Content-/Media-Relevanz")
+
+        # Criterion 4: Interesse an Research und Daten (max 15)
+        score_data = 0
+        if re.search(r'\b(content (and|&) research|research (and|&) data|research partners?|data partnerships?|submit your research|market research|data analysis|trading resources)\b', text_lower):
+            score_data = 15
+            matched_phrases.append("Interesse an Research-, Analyse- & Datenpartnerschaften")
+        elif re.search(r'\b(research|statistics|data|prop firm stats|market data)\b', text_lower):
+            score_data = 8
+            matched_phrases.append("Allgemeiner Daten-/Research-Bezug")
+
+        # Criterion 5: Passende thematische Zielgruppe (max 10)
+        score_niche = 0
+        niche_matches = []
+        for category, terms in NICHE_KEYWORDS.items():
+            for t in terms:
+                if t.lower() in text_lower:
+                    niche_matches.append(t)
+        if niche_matches or (creator_niche and creator_niche.lower() in ["trading", "prop trading", "finance", "crypto"]):
+            score_niche = 10
+            matched_phrases.append(f"Passende Nische: {', '.join(set(niche_matches[:3])) if niche_matches else creator_niche}")
+        elif re.search(r'\b(stocks?|investing|finance|crypto|forex|trader|trading)\b', text_lower):
+            score_niche = 8
+            matched_phrases.append("Finanz-/Trading-Bezug im Kontext erkannt")
+
+        # Criterion 6: Aktualität der Kooperationseinladung (max 5)
+        score_recency = 5 if source_is_recent else 2
+
+        # BUILD BREAKDOWN
+        breakdown = IntentScoreBreakdown(
+            invitation_to_collaborate=min(score_collab, self.weights.explicit_partnership_invitation),
+            invitation_via_email=min(score_email, self.weights.explicit_email_invitation),
+            content_partnership_interest=min(score_content, self.weights.content_partnership_interest),
+            research_and_data_interest=min(score_data, self.weights.research_and_data_interest),
+            niche_relevance=min(score_niche, self.weights.niche_relevance),
+            recency_bonus=min(score_recency, self.weights.recency_bonus)
+        )
+        total_score = breakdown.total
+
+        # 3. CATEGORIZATION & LEGAL JUSTIFICATION
+        category = LegalCategory.RED
+        outreach_angle = None
+        
+        # Must have at least some explicit collaboration invitation to qualify for GREEN
+        if total_score >= self.thresholds.green_min_score and score_collab >= 20 and score_email >= 15:
+            category = LegalCategory.GREEN
+            legal_justification = (
+                f"🟢 FREIGEGEBEN (Score: {total_score}/100): Der Creator lädt öffentlich und konkret zur Zusendung von "
+                f"Kooperationsangeboten per E-Mail ein. Eine Kontaktaufnahme mit maßgeschneiderten Daten/Content "
+                f"ist gem. § 7 Abs. 2 Nr. 2 UWG als mutmaßlich erwünscht begründbar."
+            )
+            outreach_angle = "Direkte Beantwortung der Einladung mit konkreten, kostenfreien Content-/Research-Daten."
+        elif total_score >= self.thresholds.yellow_min_score and (score_collab >= 10 or score_email >= 15):
+            category = LegalCategory.YELLOW
+            legal_justification = (
+                f"🟡 MANUELLE PRÜFUNG (Score: {total_score}/100): Allgemeine geschäftliche Einladung vorhanden, "
+                f"jedoch nicht spezifisch für Content/Daten formuliert. Vor E-Mail-Versand muss das Angebot "
+                f"genau auf die Profilausrichtung abgestimmt werden."
+            )
+            outreach_angle = "Sehr vorsichtige, individuelle Anfrage mit direktem Bezug auf sein Video/Format."
+        else:
+            category = LegalCategory.RED
+            legal_justification = (
+                f"🔴 BLOCKIERT (Score: {total_score}/100): Keine ausreichende Einladung oder nur bloße E-Mail-Angabe "
+                f"ohne Kooperationskontext. Eine Werbe-E-Mail birgt ein hohes UWG-Abmahnrisiko."
+            )
+            rejection_reasons.append("Zu geringer Partnership Intent Score oder unzureichende Einladungsgrundlage.")
+
+        return ScoringResult(
+            score=total_score,
+            category=category,
+            breakdown=breakdown,
+            matched_phrases=matched_phrases,
+            rejection_reasons=rejection_reasons,
+            recommended_outreach_angle=outreach_angle,
+            legal_justification=legal_justification
+        )

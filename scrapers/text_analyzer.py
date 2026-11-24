@@ -1,0 +1,74 @@
+"""
+Text Analyzer.
+Extracts the exact invitation statement, proof context, and determines partnership type.
+"""
+import re
+from typing import Tuple, Optional
+from core.models import PartnershipType
+
+
+class TextAnalyzer:
+    """
+    Parses unstructured bio/page text to extract explicit partnership statements
+    and document proof snippets for legal compliance (§ 7 UWG).
+    """
+
+    STATEMENT_PATTERNS = [
+        r'([^\.\n]*?(?:partnership proposals?|research and data partnerships?|content partnerships?|accepting content submissions?)[^\.\n]*)',
+        r'([^\.\n]*?(?:open for collaborations?|looking for partnerships?|open to partnerships?|seeking business partners?)[^\.\n]*)',
+        r'([^\.\n]*?(?:collaboration inquiries?|partnership inquiries?|business proposals welcome|open for business)[^\.\n]*)',
+        r'([^\.\n]*?(?:for collaboration inquiries, please email me|send me useful trading resources)[^\.\n]*)',
+        r'([^\.\n]*?(?:business inquiries welcome|open for sponsorships?|open for work)[^\.\n]*)',
+        r'([^\.\n]*?(?:business email|contact me|impressum)[^\.\n]*)',
+    ]
+
+    @classmethod
+    def extract_statement_and_proof(cls, text: str) -> Tuple[str, str]:
+        """
+        Extracts the exact sentence/clause containing the partnership invitation
+        and a surrounding proof snippet (up to 300 characters).
+        """
+        if not text:
+            return "Kein Statement gefunden", ""
+
+        for pattern in cls.STATEMENT_PATTERNS:
+            match = re.search(pattern, text, re.IGNORECASE)
+            if match:
+                raw_statement = match.group(1).strip()
+                # Clean whitespace
+                statement = re.sub(r'\s+', ' ', raw_statement)
+                
+                # Context snippet around match
+                start = max(0, match.start() - 60)
+                end = min(len(text), match.end() + 60)
+                proof_snippet = re.sub(r'\s+', ' ', text[start:end]).strip()
+                if start > 0:
+                    proof_snippet = "..." + proof_snippet
+                if end < len(text):
+                    proof_snippet = proof_snippet + "..."
+                    
+                return statement, proof_snippet
+
+        # Fallback: First sentence or up to 100 chars
+        clean_text = re.sub(r'\s+', ' ', text.strip())
+        fallback_stmt = clean_text.split(".")[0].strip()[:120]
+        return fallback_stmt or "Allgemeiner Profiltext", clean_text[:250]
+
+    @classmethod
+    def determine_partnership_type(cls, text: str) -> PartnershipType:
+        """
+        Infers the requested partnership type based on keywords.
+        """
+        t = text.lower()
+        if any(k in t for k in ["research", "data partnership", "market data", "trading resources"]):
+            return PartnershipType.RESEARCH_DATA
+        elif any(k in t for k in ["content partnership", "content submission", "guest post", "article", "media partnership"]):
+            return PartnershipType.CONTENT
+        elif any(k in t for k in ["sponsor", "sponsorship", "paid promo", "commercial"]):
+            return PartnershipType.SPONSORSHIP
+        elif any(k in t for k in ["community", "resource submission"]):
+            return PartnershipType.COMMUNITY_RESOURCE
+        elif any(k in t for k in ["collab", "partner", "business"]):
+            return PartnershipType.GENERAL_COLLAB
+        else:
+            return PartnershipType.UNKNOWN

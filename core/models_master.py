@@ -1,0 +1,237 @@
+"""
+Master Data Models for Omni Lead Discovery & Creator Intelligence Engine.
+Defines normalized entities matching the 22-table relational schema.
+Strictly uses None (NULL) for missing or unobserved metrics.
+"""
+from datetime import datetime
+from enum import Enum
+from typing import Optional, List, Dict, Any
+from pydantic import BaseModel, Field
+
+
+class AccountType(str, Enum):
+    CREATOR = "CREATOR"
+    MEDIA_BRAND = "MEDIA_BRAND"
+    COMMUNITY = "COMMUNITY"
+    COMPANY = "COMPANY"
+
+
+class PlatformType(str, Enum):
+    YOUTUBE = "YouTube"
+    INSTAGRAM = "Instagram"
+    TIKTOK = "TikTok"
+    FACEBOOK = "Facebook"
+    REDDIT = "Reddit"
+    PINTEREST = "Pinterest"
+    LINKEDIN = "LinkedIn"
+    TWITTER_X = "Twitter/X"
+    TELEGRAM = "Telegram"
+    DISCORD = "Discord"
+    SUBSTACK = "Substack"
+    BEEHIIV = "Beehiiv"
+    TWITCH = "Twitch"
+    THREADS = "Threads"
+    BLOG_WEBSITE = "Blog/Website"
+    TRADING_FORUM = "Trading Forum"
+    PODCAST = "Podcast"
+
+
+class TradingAssetClass(str, Enum):
+    FUTURES = "FUTURES"
+    FOREX = "FOREX"
+    CRYPTO = "CRYPTO"
+    STOCKS_OPTIONS = "STOCKS_OPTIONS"
+    MULTI_ASSET = "MULTI_ASSET"
+    UNKNOWN = "UNKNOWN"
+
+
+class AudienceHealthGrade(str, Enum):
+    GRADE_A = "A"    # Ratio > 30% (Hyperactive / Viral)
+    GRADE_B = "B"    # Ratio 10% - 30% (Healthy)
+    GRADE_C = "C"    # Ratio 3% - 10% (Sub-par)
+    DEAD = "DEAD"    # Ratio < 3% (Dormant / Fake)
+
+
+class LeadTier(str, Enum):
+    TIER_S = "S" # Top 1% (High reach, perfect match, explicit invite)
+    TIER_A = "A" # Top 5%
+    TIER_B = "B" # Good standard partner
+    TIER_C = "C" # Lower priority
+    TIER_D = "D" # Archive / Not recommended
+
+
+class CreatorMasterRecord(BaseModel):
+    global_creator_id: str
+    canonical_name: str
+    first_name: Optional[str] = None
+    account_type: AccountType = AccountType.CREATOR
+    full_public_business_name: Optional[str] = None
+    business_entity_name: Optional[str] = None
+    business_entity_type: Optional[str] = None
+    business_country: Optional[str] = None
+    management_agency: Optional[str] = None
+    management_contact_url: Optional[str] = None
+    parent_brand: Optional[str] = None
+    overall_status: str = "ACTIVE"
+    created_at: str = Field(default_factory=lambda: datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+
+
+class PlatformAccountRecord(BaseModel):
+    account_id: str
+    global_creator_id: str
+    platform: PlatformType
+    platform_native_id: Optional[str] = None
+    handle: Optional[str] = None
+    canonical_url: str
+    avatar_url: Optional[str] = None
+    banner_url: Optional[str] = None
+    verified_badge: bool = False
+    primary_language: Optional[str] = None
+    account_creation_date: Optional[str] = None
+    account_age_days: Optional[int] = None
+    identity_match_confidence: float = 1.0
+
+
+class PerformanceSnapshotRecord(BaseModel):
+    account_id: str
+    follower_count: Optional[int] = None
+    total_views: Optional[int] = None
+    total_content_count: Optional[int] = None
+    recent_avg_views: Optional[int] = None
+    recent_median_views: Optional[int] = None
+    recent_min_views: Optional[int] = None
+    recent_max_views: Optional[int] = None
+    views_p25: Optional[int] = None
+    views_p75: Optional[int] = None
+    views_p90: Optional[int] = None
+    views_standard_deviation: Optional[float] = None
+    views_to_sub_ratio: Optional[float] = None
+    audience_health_grade: Optional[AudienceHealthGrade] = None
+    long_form_avg_views: Optional[int] = None
+    short_form_avg_views: Optional[int] = None
+    livestream_avg_views: Optional[int] = None
+    recent_avg_likes: Optional[int] = None
+    recent_avg_comments: Optional[int] = None
+    likes_to_views_ratio: Optional[float] = None
+    comments_to_views_ratio: Optional[float] = None
+    engagement_rate_by_views: Optional[float] = None
+    last_content_date: Optional[str] = None
+    days_since_last_content: Optional[int] = None
+    content_frequency_monthly: Optional[float] = None
+    activity_status: str = "ACTIVE"
+    performance_sample_size: Optional[int] = None
+
+
+class ContentItemRecord(BaseModel):
+    content_id: str
+    account_id: str
+    platform_native_content_id: Optional[str] = None
+    title: str
+    content_url: str
+    published_at: Optional[str] = None
+    view_count: Optional[int] = None
+    like_count: Optional[int] = None
+    comment_count: Optional[int] = None
+    duration_seconds: Optional[int] = None
+    content_format: Optional[str] = "LONG_FORM"
+    description_snippet: Optional[str] = None
+    detected_sponsors: List[str] = Field(default_factory=list)
+    affiliate_links: List[str] = Field(default_factory=list)
+
+
+class CreatorTopicsRecord(BaseModel):
+    global_creator_id: str
+    prop_trading_relevance_score: Optional[float] = None
+    forex_relevance_score: Optional[float] = None
+    futures_relevance_score: Optional[float] = None
+    crypto_relevance_score: Optional[float] = None
+    investing_relevance_score: Optional[float] = None
+    quant_finance_relevance_score: Optional[float] = None
+    wealth_creation_score: Optional[float] = None
+    economics_relevance_score: Optional[float] = None
+    trading_psychology_score: Optional[float] = None
+    algorithmic_trading_score: Optional[float] = None
+    technical_analysis_score: Optional[float] = None
+    fundamental_analysis_score: Optional[float] = None
+    trading_asset_class: TradingAssetClass = TradingAssetClass.UNKNOWN
+    topic_distribution: Dict[str, float] = Field(default_factory=dict)
+    dominant_keywords: List[str] = Field(default_factory=list)
+    semantic_similarity_score: Optional[float] = None
+    topic_classification_confidence: Optional[float] = None
+
+
+class CreatorSponsorRecord(BaseModel):
+    global_creator_id: str
+    account_id: Optional[str] = None
+    sponsor_name: str
+    sponsor_category: str = "PROP_FIRM"
+    is_prop_firm: bool = True
+    affiliate_code: Optional[str] = None
+    affiliate_url: Optional[str] = None
+    evidence_url: Optional[str] = None
+    detection_confidence: float = 1.0
+
+
+class CreatorProductRecord(BaseModel):
+    global_creator_id: str
+    product_category: str
+    platform_used: str
+    product_name: Optional[str] = None
+    product_url: Optional[str] = None
+    public_price: Optional[float] = None
+    member_count: Optional[int] = None
+
+
+class BusinessContactRecord(BaseModel):
+    global_creator_id: str
+    account_id: Optional[str] = None
+    contact_type: str = "EMAIL"
+    contact_value: str
+    source_url: str
+    is_primary: bool = True
+    email_syntax_valid: Optional[bool] = None
+    email_domain_has_mx: Optional[bool] = None
+    contact_purpose: str = "PARTNERSHIP"
+
+
+class PartnershipInvitationRecord(BaseModel):
+    global_creator_id: str
+    account_id: Optional[str] = None
+    invitation_statement: str
+    proof_snippet: str
+    source_url: str
+    partnership_type: str = "Content Partnership"
+    partnership_intent_score: int
+    score_breakdown_json: Optional[str] = None
+    legal_category: str = "GREEN"
+
+
+class CreatorScoreRecord(BaseModel):
+    global_creator_id: str
+    niche_relevance_score: float
+    reach_score: float
+    engagement_score: float
+    commercial_alignment_score: float
+    partnership_intent_score: float
+    strategic_partner_score: float
+    overall_lead_score: float
+    lead_tier: LeadTier = LeadTier.TIER_B
+    recommended_partnership_type: str
+    recommended_resource_type: str
+
+
+class FullCreatorProfileBundle(BaseModel):
+    """
+    Complete consolidated aggregate bundle containing all relational dimensions
+    for a single creator across platforms.
+    """
+    creator: CreatorMasterRecord
+    account: PlatformAccountRecord
+    performance: PerformanceSnapshotRecord
+    content_items: List[ContentItemRecord] = Field(default_factory=list)
+    topics: Optional[CreatorTopicsRecord] = None
+    sponsors: List[CreatorSponsorRecord] = Field(default_factory=list)
+    products: List[CreatorProductRecord] = Field(default_factory=list)
+    contacts: List[BusinessContactRecord] = Field(default_factory=list)
+    invitation: Optional[PartnershipInvitationRecord] = None
+    score: Optional[CreatorScoreRecord] = None

@@ -14,12 +14,12 @@ class TextAnalyzer:
     """
 
     STATEMENT_PATTERNS = [
-        r'([^\.\n]*?(?:partnership proposals?|research and data partnerships?|content partnerships?|accepting content submissions?)[^\.\n]*)',
-        r'([^\.\n]*?(?:open for collaborations?|looking for partnerships?|open to partnerships?|seeking business partners?)[^\.\n]*)',
-        r'([^\.\n]*?(?:collaboration inquiries?|partnership inquiries?|business proposals welcome|open for business)[^\.\n]*)',
-        r'([^\.\n]*?(?:for collaboration inquiries, please email me|send me useful trading resources)[^\.\n]*)',
-        r'([^\.\n]*?(?:business inquiries welcome|open for sponsorships?|open for work)[^\.\n]*)',
-        r'([^\.\n]*?(?:business email|contact me|impressum)[^\.\n]*)',
+        r'([^\n]*?(?:brand partnerships?|partnership proposals?|research and data partnerships?|content partnerships?|accepting content submissions?)[^\n]*?(?:\.|\n|$))',
+        r'([^\n]*?(?:open for collaborations?|looking for partnerships?|open to partnerships?|seeking business partners?)[^\n]*?(?:\.|\n|$))',
+        r'([^\n]*?(?:collaboration inquiries?|partnership inquiries?|business proposals welcome|open for business)[^\n]*?(?:\.|\n|$))',
+        r'([^\n]*?(?:for collaboration inquiries, please email me|send me useful trading resources)[^\n]*?(?:\.|\n|$))',
+        r'([^\n]*?(?:business inquiries welcome|open for sponsorships?|open for work)[^\n]*?(?:\.|\n|$))',
+        r'([^\n]*?(?:business email|contact me|impressum)[^\n]*?(?:\.|\n|$))',
     ]
 
     @classmethod

@@ -88,7 +88,7 @@ class PartnershipIntentScorer:
 
         # Criterion 1: Ausdrückliche Einladung zu Kooperationen (max 25)
         score_collab = 0
-        if re.search(r'\b(partnership proposals?|research (and|&) data partnerships?|content (and|&) research partners?|content partnerships?|accepting content submissions?|partners? proposals?)\b', text_lower):
+        if re.search(r'\b(brand partnerships?|partnership proposals?|research (and|&) data partnerships?|content (and|&) research partners?|content partnerships?|accepting content submissions?|partners? proposals?)\b', text_lower):
             score_collab = 25
             matched_phrases.append("Spezifische Kooperations- / Content-Einladung")
         elif re.search(r'\b(open for collaborations?|looking for (content |research )?partners(hips)?|open to partnerships?|seeking business partners?|collaboration inquiries?|partnership inquiries?)\b', text_lower):
@@ -103,7 +103,7 @@ class PartnershipIntentScorer:
 
         # Criterion 2: Ausdrückliche Einladung per E-Mail (max 25)
         score_email = 0
-        if re.search(r'\b(email me your|send (your )?proposals? to|email for partnerships?|business inquiries to|inquiries please email|send .*?to my (business )?email)\b', text_lower):
+        if re.search(r'\b(email me your|send (your )?proposals? to|email for partnerships?|business inquiries to|inquiries please email|send .*?to my (business )?email|partnerships?.*?(?:contact|reach out|email)|for all (?:brand )?partnerships)\b', text_lower):
             score_email = 25
             matched_phrases.append("Explizite Aufforderung zur E-Mail-Zusendung")
         elif re.search(r'\b(for inquiries|contact at|business email|collab@|partnerships?@|sponsor@)\b', text_lower) or detected_email:

@@ -27,6 +27,7 @@ from core.models_master import (
 from database.storage_master import MasterLeadRepository
 from core.intent_scorer import PartnershipIntentScorer
 from core.email_extractor import extract_clean_emails, clean_email
+from intelligence.topic_classifier import TopicClassifier
 
 logger = logging.getLogger("BlueskyAdapter")
 
@@ -95,7 +96,7 @@ class BlueskyDiscoveryAdapter:
         account = PlatformAccountRecord(
             account_id=account_id,
             creator_id=creator_id,
-            platform=PlatformType.TWITTER_X, # Microblogging category
+            platform=PlatformType.BLUESKY,
             platform_native_id=did,
             handle=f"@{handle}",
             canonical_url=canonical_url,
@@ -160,10 +161,14 @@ class BlueskyDiscoveryAdapter:
             lead_tier=LeadTier.TIER_B
         )
 
+        # Thematic Topic Classification
+        topics = TopicClassifier.classify(creator_id, f"{display_name} {description}")
+
         bundle = FullCreatorProfileBundle(
             creator=creator,
             account=account,
             performance=perf,
+            topics=topics,
             contacts=contacts,
             invitation=invitation,
             legal_review=legal,

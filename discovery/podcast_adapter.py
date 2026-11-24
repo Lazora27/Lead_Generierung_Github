@@ -30,6 +30,7 @@ from core.models_master import (
 from database.storage_master import MasterLeadRepository
 from core.intent_scorer import PartnershipIntentScorer
 from scrapers.text_analyzer import extract_emails, clean_email
+from intelligence.topic_classifier import TopicClassifier
 
 logger = logging.getLogger("PodcastAdapter")
 
@@ -266,10 +267,14 @@ class PodcastDiscoveryAdapter:
             lead_tier=LeadTier.TIER_A if (episodes > 100 and host_email) else LeadTier.TIER_B
         )
 
+        # Thematic Topic Classification
+        topics = TopicClassifier.classify(creator_id, f"{podcast_name} {artist_name} {description}")
+
         bundle = FullCreatorProfileBundle(
             creator=creator,
             account=account,
             performance=perf,
+            topics=topics,
             contacts=contacts,
             invitation=invitation,
             legal_review=legal,

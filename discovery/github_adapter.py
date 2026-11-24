@@ -28,6 +28,7 @@ from core.models_master import (
 from database.storage_master import MasterLeadRepository
 from core.intent_scorer import PartnershipIntentScorer
 from core.email_extractor import extract_clean_emails, clean_email
+from intelligence.topic_classifier import TopicClassifier
 
 logger = logging.getLogger("GitHubAdapter")
 
@@ -103,7 +104,7 @@ class GitHubDiscoveryAdapter:
         account = PlatformAccountRecord(
             account_id=account_id,
             creator_id=creator_id,
-            platform=PlatformType.BLOG_WEBSITE,
+            platform=PlatformType.GITHUB,
             platform_native_id=owner_id,
             handle=f"@{owner_login}",
             canonical_url=owner_url,
@@ -172,10 +173,14 @@ class GitHubDiscoveryAdapter:
             lead_tier=LeadTier.TIER_A if stars >= 500 else LeadTier.TIER_B
         )
 
+        # Thematic Topic Classification
+        topics = TopicClassifier.classify(creator_id, f"{repo_name} {description} {language or ''}")
+
         bundle = FullCreatorProfileBundle(
             creator=creator,
             account=account,
             performance=perf,
+            topics=topics,
             contacts=contacts,
             invitation=invitation,
             legal_review=legal,

@@ -37,6 +37,8 @@ class PlatformType(str, Enum):
     BLOG_WEBSITE = "Blog/Website"
     TRADING_FORUM = "Trading Forum"
     PODCAST = "Podcast"
+    BLUESKY = "Bluesky"
+    GITHUB = "GitHub"
 
 
 class TradingAssetClass(str, Enum):

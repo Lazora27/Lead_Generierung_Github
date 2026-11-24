@@ -29,6 +29,7 @@ from core.models_master import (
 from database.storage_master import MasterLeadRepository
 from core.intent_scorer import PartnershipIntentScorer
 from scrapers.text_analyzer import extract_emails, clean_email
+from intelligence.topic_classifier import TopicClassifier
 
 logger = logging.getLogger("SubstackAdapter")
 
@@ -179,10 +180,14 @@ class SubstackDiscoveryAdapter:
             lead_tier=LeadTier.TIER_A if (subscriber_count and subscriber_count > 5000 and intent_res["intent_score"] >= 50) else LeadTier.TIER_B
         )
 
+        # Thematic Topic Classification
+        topics = TopicClassifier.classify(creator_id, f"{pub_name} {bio}")
+
         bundle = FullCreatorProfileBundle(
             creator=creator,
             account=account,
             performance=perf,
+            topics=topics,
             contacts=contacts,
             invitation=invitation,
             legal_review=legal,

@@ -196,6 +196,7 @@ CREATE TABLE IF NOT EXISTS creator_business_contacts (
 );
 
 CREATE INDEX IF NOT EXISTS idx_contact_val ON creator_business_contacts(contact_value);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_creator_contact ON creator_business_contacts(creator_id, contact_value);
 
 -- 9. PARTNERSHIP INVITATIONS & RECHTLICHE TRENNUNG (§ 7 UWG AUDIT)
 -- Wichtig: Intent Score bedeutet NIEMALS automatische Versandfreigabe!

@@ -206,7 +206,7 @@ class MasterLeadRepository:
                     pr.product_url, pr.public_price, pr.member_count
                 ))
 
-            # 8. Business Contacts
+            # 8. Business Contacts (Deduplicated per Creator)
             for ct in bundle.contacts:
                 cur.execute("""
                     INSERT INTO creator_business_contacts (
@@ -214,6 +214,11 @@ class MasterLeadRepository:
                         source_url, is_primary, email_syntax_valid, email_domain_has_mx,
                         verification_status, contact_purpose, provenance, confidence_score
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(creator_id, contact_value) DO UPDATE SET
+                        account_id = COALESCE(excluded.account_id, creator_business_contacts.account_id),
+                        is_primary = MAX(creator_business_contacts.is_primary, excluded.is_primary),
+                        verification_status = excluded.verification_status,
+                        confidence_score = MAX(creator_business_contacts.confidence_score, excluded.confidence_score)
                 """, (
                     ct.creator_id, ct.account_id, ct.contact_type, ct.contact_value,
                     ct.source_url, 1 if ct.is_primary else 0,

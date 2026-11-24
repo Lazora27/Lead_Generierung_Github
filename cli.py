@@ -27,6 +27,7 @@ from discovery.github_adapter import GitHubDiscoveryAdapter
 from intelligence.keyword_engine import KeywordIntelligenceEngine
 from intelligence.funnel_telemetry import DiscoveryFunnelTelemetry
 from exports.master_exporter import MasterExporter
+from pipeline.universal_discovery_engine import UniversalDiscoveryEngine
 
 console = Console()
 
@@ -36,27 +37,28 @@ def cmd_funnel():
     Displays the visual discovery funnel and platform efficiency matrix.
     """
     telemetry = DiscoveryFunnelTelemetry()
-    f = telemetry.get_global_funnel()
+    f = telemetry.get_lifetime_funnel()
 
     # 1. Visual Global Funnel
     console.print(Panel(
-        f"[bold cyan]DISCOVERY CONVERSION FUNNEL[/]\n\n"
-        f"  1. Gefundene Suchergebnisse (Raw)      │  [bold white]{f['raw_search_results']:>6}[/]\n"
-        f"                                         ▼\n"
-        f"  2. Eindeutige Creator (Unique)          │  [bold cyan]{f['unique_creators']:>6}[/]  [dim]({f['conversion_rates']['raw_to_unique_pct']}%)[/]\n"
-        f"                                         ▼\n"
-        f"  3. Thematisch relevante Creator        │  [bold blue]{f['thematically_relevant']:>6}[/]\n"
-        f"                                         ▼\n"
-        f"  4. Aktive Creator (Reach Grade A/B/C)   │  [bold blue]{f['active_creators']:>6}[/]\n"
-        f"                                         ▼\n"
-        f"  5. Geschäftliche Kontaktkanäle         │  [bold green]{f['creators_with_business_contacts']:>6}[/]  [dim]({f['conversion_rates']['unique_to_contact_pct']}% d. Creator)[/]\n"
-        f"                                         ▼\n"
-        f"  6. Passende Kooperationshinweise       │  [bold yellow]{f['partnership_opportunities']:>6}[/]  [dim]({f['conversion_rates']['unique_to_intent_pct']}% d. Creator)[/]\n"
-        f"                                         ▼\n"
-        f"  7. Geprüfte Kooperationsanfragen       │  [bold yellow]{f['reviewed_for_outreach']:>6}[/]\n"
-        f"                                         ▼\n"
-        f"  8. ⚖️ Freigegebene Distributionspartner │  [bold green]{f['outreach_approved']:>6}[/]  [dim](§ 7 UWG Freigabe)[/]",
-        title="📊 End-to-End Discovery Funnel",
+        f"[bold cyan]LIFETIME DISCOVERY CONVERSION FUNNEL[/]\n\n"
+        f"  1. Erfasste Such-Kandidaten (Raw)       │  [bold white]{f['raw_search_results']:>6}[/]\n"
+        f"                                          ▼\n"
+        f"  2. Eindeutige Creator (Unique)          │  [bold cyan]{f['unique_creators']:>6}[/]  [dim](Direkt: {f['direct_discovery_creators']} | Rekursiv: {f['recursive_network_creators']})[/]\n"
+        f"                                          ▼\n"
+        f"  3. Thematisch relevante Creator         │  [bold blue]{f['thematically_relevant']:>6}[/]  [dim]({f['conversion_rates']['unique_to_thematic_pct']}% d. Creator)[/]\n"
+        f"                                          ▼\n"
+        f"  4. Reichweiten-Status                   │  [bold blue]{f['active_creators']:>6}[/]  [dim](Aktiv: {f['active_creators']} | Dormant: {f['dormant_creators']} | Unbekannt: {f['unknown_reach_creators']})[/]\n"
+        f"                                          ▼\n"
+        f"  5. Eindeutige E-Mail-Kontakte           │  [bold green]{f['creators_with_business_contacts']:>6}[/]  [dim]({f['conversion_rates']['unique_to_contact_pct']}% d. Creator)[/]\n"
+        f"                                          ▼\n"
+        f"  6. Passende Kooperationshinweise        │  [bold yellow]{f['partnership_opportunities']:>6}[/]  [dim]({f['conversion_rates']['unique_to_intent_pct']}% d. Creator)[/]\n"
+        f"                                          ▼\n"
+        f"  7. Geprüfte Kooperationsanfragen        │  [bold yellow]{f['reviewed_for_outreach']:>6}[/]\n"
+        f"                                          ▼\n"
+        f"  8. ⚖️ Freigegebene Partner (§ 7 UWG)     │  [bold green]{f['outreach_approved']:>6}[/]  [dim](Streng 0 ohne manuelle Freigabe)[/]\n\n"
+        f"  [dim]🔗 Getrackte Creator-Netzwerkkanten:[/] [bold magenta]{f['network_edges_tracked']}[/]",
+        title="📊 End-to-End Lifetime Discovery Funnel",
         border_style="cyan"
     ))
 
@@ -159,6 +161,30 @@ def cmd_discover_batch(category: str = "PROP_TRADING", max_queries: int = 3, res
     engine = YouTubeDiscoveryEngine()
     bundles = engine.run_discovery_batch(category=category, max_queries=max_queries, results_per_query=results_per_query)
     console.print(f"[bold green]✓ Batch Discovery erfolgreich abgeschlossen! {len(bundles)} Profile verarbeitet.[/]")
+    cmd_master_stats()
+
+
+def cmd_discover_universal(query: str, limit: int = 5):
+    console.print(f"[cyan]🚀 Starte Universal Multi-Platform Discovery für: '[bold]{query}[/]' (Limit: {limit} je Plattform)...[/]")
+    engine = UniversalDiscoveryEngine()
+    res = engine.run_multi_platform_query(query=query, limit_per_platform=limit)
+    console.print(
+        f"[bold green]✓ Universal Discovery abgeschlossen in {res['duration_seconds']}s:[/] "
+        f"Erfasst: {res['raw_results_discovered']} Roh-Kandidaten, {res['new_creators_persisted']} neue Creator, "
+        f"{res['contacts_found']} Kontakte, {res['partnership_invitations_found']} Kooperations-Hinweise."
+    )
+    cmd_master_stats()
+
+
+def cmd_discover_brand_matrix(brands: int = 5, limit: int = 5):
+    console.print(f"[bold cyan]⚡ Starte Prop-Firm Brand Discovery Matrix (Top {brands} Brands, {limit} je Plattform)...[/]")
+    engine = UniversalDiscoveryEngine()
+    res = engine.run_brand_discovery_matrix(max_brands=brands, limit_per_platform=limit)
+    console.print(
+        f"[bold green]✓ Brand Matrix Discovery abgeschlossen:[/] "
+        f"{res['queries_executed']} Abfragen ausgeführt, {res['total_new_creators']} neue Creator, "
+        f"{res['total_contacts']} Kontakte erfasst."
+    )
     cmd_master_stats()
 
 
@@ -397,6 +423,16 @@ def main():
     p_batch.add_argument("--max-queries", type=int, default=3, help="Anzahl Suchbegriffe")
     p_batch.add_argument("--results-per-query", type=int, default=5, help="Ergebnisse je Suchbegriff")
 
+    # discover-universal
+    p_univ = subparsers.add_parser("discover-universal", help="Startet Multi-Plattform Discovery über alle Adapter")
+    p_univ.add_argument("--query", type=str, required=True, help="Suchbegriff (z.B. 'Topstep Trader')")
+    p_univ.add_argument("--limit", type=int, default=5, help="Anzahl Resultate je Plattform")
+
+    # discover-brand-matrix
+    p_bm = subparsers.add_parser("discover-brand-matrix", help="Startet Discovery Matrix über alle Prop-Firm Brands")
+    p_bm.add_argument("--brands", type=int, default=5, help="Anzahl Prop-Firm Brands")
+    p_bm.add_argument("--limit", type=int, default=5, help="Anzahl Resultate je Plattform & Brand")
+
     # export-master
     subparsers.add_parser("export-master", help="Exportiert Master Excel Workbook (5 Reiter) und Flat CSV")
 
@@ -429,6 +465,10 @@ def main():
         cmd_discover_github(args.query, args.limit)
     elif args.command == "discover-batch":
         cmd_discover_batch(args.category, args.max_queries, args.results_per_query)
+    elif args.command == "discover-universal":
+        cmd_discover_universal(args.query, args.limit)
+    elif args.command == "discover-brand-matrix":
+        cmd_discover_brand_matrix(args.brands, args.limit)
     elif args.command == "export-master":
         cmd_export_master()
     elif args.command == "export":

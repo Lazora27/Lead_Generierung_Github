@@ -1,6 +1,7 @@
 """
-Hierarchical Keyword Intelligence Engine.
+Hierarchical Keyword Intelligence Engine 2.0.
 Manages multi-tier keyword taxonomy, query permutations, and discovery performance tracking.
+Features an adaptive 6-factor yield efficiency formula with sample-threshold stabilization.
 """
 from typing import List, Dict, Any, Optional
 from dataclasses import dataclass
@@ -9,59 +10,115 @@ from database.storage_master import MasterLeadRepository
 
 
 TAXONOMY_SEEDS = [
-    # Tier 1: Prop Trading Ecosystem (Highest priority for Lazora / Quantica)
-    ("PROP_TRADING", "Apex Trader Funding", 1.5, "en"),
-    ("PROP_TRADING", "FTMO Challenge", 1.5, "en"),
-    ("PROP_TRADING", "Topstep Trading", 1.5, "en"),
-    ("PROP_TRADING", "Funded Next", 1.4, "en"),
-    ("PROP_TRADING", "Prop Firm Trading", 1.5, "en"),
-    ("PROP_TRADING", "Funded Account Rules", 1.3, "en"),
-    ("PROP_TRADING", "Prop Trading Payout", 1.4, "en"),
-    ("PROP_TRADING", "Take Profit Trader", 1.3, "en"),
-    ("PROP_TRADING", "MyForexFunds alternative", 1.2, "en"),
-    ("PROP_TRADING", "E8 Markets", 1.3, "en"),
+    # --- DIMENSION 1: PROP FIRM BRANDS (Core Commercial Alignment) ---
+    ("PROP_FIRM_BRANDS", "Apex Trader Funding", 1.8, "en"),
+    ("PROP_FIRM_BRANDS", "Topstep", 1.8, "en"),
+    ("PROP_FIRM_BRANDS", "FTMO", 1.8, "en"),
+    ("PROP_FIRM_BRANDS", "FundedNext", 1.7, "en"),
+    ("PROP_FIRM_BRANDS", "The5ers", 1.6, "en"),
+    ("PROP_FIRM_BRANDS", "Bulenox", 1.6, "en"),
+    ("PROP_FIRM_BRANDS", "FundingPips", 1.7, "en"),
+    ("PROP_FIRM_BRANDS", "Take Profit Trader", 1.6, "en"),
+    ("PROP_FIRM_BRANDS", "E8 Markets", 1.6, "en"),
+    ("PROP_FIRM_BRANDS", "MyFundedFX", 1.5, "en"),
+    ("PROP_FIRM_BRANDS", "Alpha Capital Group", 1.5, "en"),
+    ("PROP_FIRM_BRANDS", "City Traders Imperium", 1.4, "en"),
+    ("PROP_FIRM_BRANDS", "Funded Trading Plus", 1.5, "en"),
+    ("PROP_FIRM_BRANDS", "Goat Funded Trader", 1.4, "en"),
+    ("PROP_FIRM_BRANDS", "Uprofit Trader", 1.5, "en"),
+    ("PROP_FIRM_BRANDS", "Earn2Trade", 1.5, "en"),
+    ("PROP_FIRM_BRANDS", "TradeDay", 1.5, "en"),
+    ("PROP_FIRM_BRANDS", "Fast Track Trading", 1.4, "en"),
+    ("PROP_FIRM_BRANDS", "TickTick Trader", 1.4, "en"),
+    ("PROP_FIRM_BRANDS", "Leeloo Trading", 1.4, "en"),
+    ("PROP_FIRM_BRANDS", "Blue Guardian", 1.4, "en"),
 
-    # Tier 2: Futures & Orderflow
-    ("FUTURES", "Futures Order Flow", 1.4, "en"),
-    ("FUTURES", "NQ ES Day Trading", 1.4, "en"),
-    ("FUTURES", "Volume Profile Trading", 1.3, "en"),
-    ("FUTURES", "CME Futures Trading", 1.2, "en"),
-    ("FUTURES", "Footprint Chart Trading", 1.3, "en"),
-    ("FUTURES", "Orderflow Delta Trading", 1.3, "en"),
+    # --- DIMENSION 2: PROP TRADING CONCEPTS ---
+    ("PROP_TRADING", "Prop Firm Trading", 1.6, "en"),
+    ("PROP_TRADING", "Funded Account Rules", 1.5, "en"),
+    ("PROP_TRADING", "Prop Trading Payout", 1.6, "en"),
+    ("PROP_TRADING", "Trading Combine Review", 1.4, "en"),
+    ("PROP_TRADING", "Passing Prop Firm Challenge", 1.5, "en"),
+    ("PROP_TRADING", "Prop Firm Trailing Drawdown", 1.4, "en"),
+    ("PROP_TRADING", "Prop Firm Consistency Rule", 1.3, "en"),
+    ("PROP_TRADING", "Funded Trader Lifestyle", 1.3, "en"),
+    ("PROP_TRADING", "Prop Firm EA Passing Bot", 1.5, "en"),
 
-    # Tier 3: Forex & Price Action
-    ("FOREX", "Forex Trading Strategy", 1.3, "en"),
-    ("FOREX", "Forex Price Action", 1.3, "en"),
-    ("FOREX", "ICT Concepts Forex", 1.4, "en"),
-    ("FOREX", "Smart Money Concepts SMC", 1.4, "en"),
-    ("FOREX", "Forex Scalping Strategy", 1.2, "en"),
-    ("FOREX", "EURUSD Trading Live", 1.1, "en"),
+    # --- DIMENSION 3: FUTURES & ORDERFLOW ---
+    ("FUTURES", "Futures Order Flow", 1.6, "en"),
+    ("FUTURES", "NQ ES Day Trading", 1.6, "en"),
+    ("FUTURES", "Volume Profile Trading", 1.5, "en"),
+    ("FUTURES", "Footprint Chart Trading", 1.5, "en"),
+    ("FUTURES", "CME Futures Trading", 1.3, "en"),
+    ("FUTURES", "Cumulative Volume Delta CVD", 1.4, "en"),
+    ("FUTURES", "Bookmap Trading Live", 1.5, "en"),
+    ("FUTURES", "Tradovate NinjaTrader Setup", 1.4, "en"),
+    ("FUTURES", "Rithmic Data Feed Setup", 1.3, "en"),
 
-    # Tier 4: Algorithmic & Quantitative Trading
-    ("ALGO_QUANT", "Algorithmic Trading Python", 1.5, "en"),
-    ("ALGO_QUANT", "MQL5 EA Trading", 1.4, "en"),
-    ("ALGO_QUANT", "PineScript Strategy", 1.3, "en"),
-    ("ALGO_QUANT", "Backtesting Trading System", 1.4, "en"),
-    ("ALGO_QUANT", "Quant Trading Machine Learning", 1.3, "en"),
-    ("ALGO_QUANT", "MetaTrader 5 Automated Trading", 1.4, "en"),
+    # --- DIMENSION 4: FOREX & PRICE ACTION ---
+    ("FOREX", "Forex Trading Strategy", 1.4, "en"),
+    ("FOREX", "Smart Money Concepts SMC", 1.6, "en"),
+    ("FOREX", "ICT Concepts Trading", 1.6, "en"),
+    ("FOREX", "Order Block Liquidity", 1.5, "en"),
+    ("FOREX", "Fair Value Gap FVG Trading", 1.5, "en"),
+    ("FOREX", "Forex Scalping Strategy", 1.4, "en"),
+    ("FOREX", "EURUSD Trading Analysis", 1.2, "en"),
+    ("FOREX", "Gold XAUUSD Day Trading", 1.5, "en"),
 
-    # Tier 5: Crypto & High-Beta
-    ("CRYPTO", "Crypto Leverage Trading", 1.2, "en"),
-    ("CRYPTO", "Bybit Trading Strategy", 1.1, "en"),
-    ("CRYPTO", "Bitcoin Futures Scalping", 1.1, "en"),
+    # --- DIMENSION 5: ALGORITHMIC & QUANT TRADING ---
+    ("ALGO_QUANT", "Algorithmic Trading Python", 1.7, "en"),
+    ("ALGO_QUANT", "MQL5 EA Automated Trading", 1.6, "en"),
+    ("ALGO_QUANT", "PineScript Trading Strategy", 1.5, "en"),
+    ("ALGO_QUANT", "Backtesting Trading System", 1.6, "en"),
+    ("ALGO_QUANT", "Quant Trading Machine Learning", 1.6, "en"),
+    ("ALGO_QUANT", "MetaTrader 5 Expert Advisor", 1.6, "en"),
+    ("ALGO_QUANT", "VectorBT Python Trading", 1.5, "en"),
+    ("ALGO_QUANT", "Quantitative Hedge Fund Strategy", 1.4, "en"),
 
-    # Tier 6: Trading Psychology & Risk Management
-    ("TRADING_PSYCHOLOGY", "Trading Psychology Discipline", 1.3, "en"),
-    ("TRADING_PSYCHOLOGY", "Trader Mindset", 1.2, "en"),
-    ("TRADING_PSYCHOLOGY", "Trading Risk Management", 1.4, "en"),
+    # --- DIMENSION 6: CRYPTO & PERPETUALS ---
+    ("CRYPTO", "Crypto Leverage Trading", 1.3, "en"),
+    ("CRYPTO", "Bybit Perpetuals Trading", 1.4, "en"),
+    ("CRYPTO", "Binance Futures Strategy", 1.3, "en"),
+    ("CRYPTO", "Bitcoin Scalping Live", 1.3, "en"),
+    ("CRYPTO", "Crypto Funding Rate Arbitrage", 1.4, "en"),
 
-    # German Language Targets
-    ("PROP_TRADING", "Prop Trading Deutsch", 1.5, "de"),
-    ("PROP_TRADING", "Fremdkapital Trading", 1.5, "de"),
-    ("PROP_TRADING", "FTMO Erfahrungen", 1.4, "de"),
-    ("FOREX", "Trading Lernen Deutsch", 1.2, "de"),
-    ("FUTURES", "Futures Trading Deutsch", 1.3, "de"),
-    ("ALGO_QUANT", "Automatisiertes Trading", 1.4, "de"),
+    # --- DIMENSION 7: TRADING PSYCHOLOGY & RISK ---
+    ("TRADING_PSYCHOLOGY", "Trading Psychology Discipline", 1.4, "en"),
+    ("TRADING_PSYCHOLOGY", "Trader Mindset Emotions", 1.3, "en"),
+    ("TRADING_PSYCHOLOGY", "Trading Risk of Ruin", 1.4, "en"),
+    ("TRADING_PSYCHOLOGY", "Overcoming FOMO Trading", 1.3, "en"),
+
+    # --- DIMENSION 8: WEALTH & INVESTING ---
+    ("INVESTING", "Dividend Growth Investing", 1.2, "en"),
+    ("INVESTING", "Macro Economics Analysis", 1.3, "en"),
+    ("INVESTING", "Options Selling Strategy Wheel", 1.4, "en"),
+
+    # --- INTERNATIONAL: GERMAN (DE) ---
+    ("PROP_TRADING", "Prop Trading Deutsch", 1.7, "de"),
+    ("PROP_TRADING", "Fremdkapital Trading Erfahrungen", 1.7, "de"),
+    ("PROP_TRADING", "FTMO Erfahrungen Test", 1.6, "de"),
+    ("PROP_TRADING", "Apex Trader Funding Deutsch", 1.6, "de"),
+    ("FUTURES", "Futures Trading Deutsch Lernen", 1.5, "de"),
+    ("FUTURES", "Orderflow Trading Deutsch", 1.5, "de"),
+    ("FOREX", "Forex Trading Deutsch", 1.3, "de"),
+    ("ALGO_QUANT", "Automatisiertes Trading MQL5", 1.6, "de"),
+    ("ALGO_QUANT", "Trading Bot Programmieren", 1.5, "de"),
+
+    # --- INTERNATIONAL: SPANISH (ES) ---
+    ("PROP_TRADING", "Cuentas Fondeadas Trading", 1.7, "es"),
+    ("PROP_TRADING", "Prueba de Fondeo FTMO", 1.6, "es"),
+    ("PROP_TRADING", "Apex Trader Funding Español", 1.6, "es"),
+    ("FUTURES", "Trading Futuros NQ ES", 1.5, "es"),
+    ("FOREX", "Trading Institucional SMC Español", 1.5, "es"),
+
+    # --- INTERNATIONAL: PORTUGUESE (PT) ---
+    ("PROP_TRADING", "Mesa Proprietaria Trading", 1.6, "pt"),
+    ("PROP_TRADING", "Conta Financiada Day Trade", 1.6, "pt"),
+    ("FUTURES", "Day Trade Futuros Mini Indice", 1.4, "pt"),
+
+    # --- INTERNATIONAL: FRENCH (FR) ---
+    ("PROP_TRADING", "Prop Trading France", 1.5, "fr"),
+    ("PROP_TRADING", "Compte Finance Trading", 1.5, "fr"),
 ]
 
 # Partnership & Outreach trigger phrases to combine with search queries
@@ -70,8 +127,9 @@ PARTNERSHIP_DISCOVERY_MODIFIERS = [
     "business email",
     "partnerships",
     "open for collaboration",
-    "contact",
+    "looking for partnerships",
     "sponsor",
+    "contact",
     "discord",
     "telegram",
 ]
@@ -79,8 +137,11 @@ PARTNERSHIP_DISCOVERY_MODIFIERS = [
 
 class KeywordIntelligenceEngine:
     """
-    Manages keyword taxonomy and generates high-yield search permutations.
+    Manages keyword taxonomy, adaptive search permutations, and
+    6-variable yield efficiency analytics with sample stabilization.
     """
+
+    MIN_SAMPLE_THRESHOLD = 3  # Minimum searches before prioritizing a keyword
 
     def __init__(self, repo: Optional[MasterLeadRepository] = None):
         self.repo = repo or MasterLeadRepository()
@@ -88,7 +149,7 @@ class KeywordIntelligenceEngine:
 
     def seed_taxonomy(self):
         """
-        Seeds default taxonomy if not already present.
+        Seeds default multi-tier taxonomy if not already present.
         """
         with self.repo._get_connection() as conn:
             cur = conn.cursor()
@@ -169,16 +230,69 @@ class KeywordIntelligenceEngine:
 
         return queries
 
+    def calculate_efficiency_score(
+        self,
+        total_results: int,
+        unique_creators: int,
+        qualified_creators: int,
+        business_contacts: int,
+        partnership_invitations: int,
+        free_collab_fit: int,
+        execution_seconds: float = 3.0,
+        search_count: int = 1
+    ) -> float:
+        """
+        6-Factor Business-Value Efficiency Formula:
+        - 15% Unique Creator Rate (unique / max(results, 1))
+        - 25% Qualified Creator Rate (qualified / max(unique, 1))
+        - 15% Public Business Contact Rate (contacts / max(unique, 1))
+        - 25% Relevant Partnership Invitation Rate (invitations / max(unique, 1))
+        - 10% Free Collaboration Fit (free_collab / max(unique, 1))
+        - 10% Execution Speed Efficiency (min(1.0, 5.0 / max(exec_sec, 0.5)))
+        
+        Applies Bayesian shrinkage for small sample sizes (< MIN_SAMPLE_THRESHOLD).
+        """
+        tr = max(total_results, 1)
+        uc = max(unique_creators, 1)
+
+        r_unique = min(unique_creators / tr, 1.0)
+        r_qualified = min(qualified_creators / uc, 1.0)
+        r_contact = min(business_contacts / uc, 1.0)
+        r_invitation = min(partnership_invitations / uc, 1.0)
+        r_collab = min(free_collab_fit / uc, 1.0)
+        r_speed = min(1.0, 5.0 / max(execution_seconds, 0.5))
+
+        raw_score = (
+            (r_unique * 15.0) +
+            (r_qualified * 25.0) +
+            (r_contact * 15.0) +
+            (r_invitation * 25.0) +
+            (r_collab * 10.0) +
+            (r_speed * 10.0)
+        )
+
+        # Bayesian shrinkage: If under MIN_SAMPLE_THRESHOLD, pull towards prior 40.0
+        if search_count < self.MIN_SAMPLE_THRESHOLD:
+            weight = search_count / self.MIN_SAMPLE_THRESHOLD
+            stabilized_score = (raw_score * weight) + (40.0 * (1.0 - weight))
+        else:
+            stabilized_score = raw_score
+
+        return round(min(max(stabilized_score, 0.0), 100.0), 2)
+
     def record_search_performance(
         self,
         keyword_id: int,
         results_found: int,
         unique_creators_found: int,
-        qualified_leads_count: int
+        qualified_leads_count: int,
+        business_contacts_found: int = 0,
+        partnership_invitations_found: int = 0,
+        free_collab_fit_count: int = 0,
+        execution_seconds: float = 3.0
     ):
         """
-        Updates keyword yield metrics after a search job.
-        Efficiency score: (unique_creators / max(results, 1)) * 0.4 + (qualified / max(unique, 1)) * 0.6
+        Updates keyword yield metrics after a search job using the 6-factor formula.
         """
         with self.repo._get_connection() as conn:
             cur = conn.cursor()
@@ -195,10 +309,16 @@ class KeywordIntelligenceEngine:
             uc = (row["unique_creators_found"] or 0) + unique_creators_found
             ql = (row["qualified_leads_count"] or 0) + qualified_leads_count
 
-            # Calculate efficiency
-            c_yield = uc / max(tr, 1)
-            q_yield = ql / max(uc, 1)
-            efficiency = round((c_yield * 40.0) + (q_yield * 60.0), 2)
+            efficiency = self.calculate_efficiency_score(
+                total_results=tr,
+                unique_creators=uc,
+                qualified_creators=ql,
+                business_contacts=business_contacts_found,
+                partnership_invitations=partnership_invitations_found,
+                free_collab_fit=free_collab_fit_count,
+                execution_seconds=execution_seconds,
+                search_count=sc
+            )
 
             cur.execute("""
                 UPDATE keyword_performance

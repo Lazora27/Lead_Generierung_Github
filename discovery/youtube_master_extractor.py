@@ -339,6 +339,13 @@ class YouTubeMasterExtractor:
 
         if persist:
             self.repo.save_creator_bundle(bundle)
+            # Recursive network expansion: extract connected socials, communities, and link edges
+            try:
+                from discovery.recursive_discovery import RecursiveDiscoveryEngine
+                rec_engine = RecursiveDiscoveryEngine(repo=self.repo)
+                rec_engine.process_bundle_expansion(bundle, full_text_to_scan)
+            except Exception as e:
+                print(f"[YouTubeMasterExtractor] Warning during recursive expansion: {e}")
 
         return bundle
 

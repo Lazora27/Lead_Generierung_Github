@@ -41,11 +41,12 @@ class MasterLeadRepository:
     def find_creator_by_platform_id(self, platform: str, native_id: str) -> Optional[str]:
         """
         Finds existing creator_id by platform native ID to prevent duplicates.
+        Case-insensitive platform matching.
         """
         with self._get_connection() as conn:
             cur = conn.cursor()
             cur.execute(
-                "SELECT creator_id FROM creator_platform_accounts WHERE platform = ? AND platform_native_id = ?",
+                "SELECT creator_id FROM creator_platform_accounts WHERE LOWER(platform) = LOWER(?) AND platform_native_id = ?",
                 (platform, native_id)
             )
             row = cur.fetchone()
@@ -68,18 +69,24 @@ class MasterLeadRepository:
                     creator_id, canonical_name, first_name, account_type,
                     full_public_business_name, business_entity_name, business_entity_type,
                     business_country, management_agency, management_contact_url,
-                    parent_brand, overall_status, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    parent_brand, overall_status,
+                    discovery_parent_id, discovery_root_keyword, discovery_depth,
+                    discovery_path, network_expansion_yield, discovery_source_confidence,
+                    updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
                 ON CONFLICT(creator_id) DO UPDATE SET
                     canonical_name = excluded.canonical_name,
                     first_name = COALESCE(excluded.first_name, creators.first_name),
                     business_country = COALESCE(excluded.business_country, creators.business_country),
+                    network_expansion_yield = MAX(creators.network_expansion_yield, excluded.network_expansion_yield),
                     updated_at = CURRENT_TIMESTAMP
             """, (
                 c.creator_id, c.canonical_name, c.first_name, c.account_type.value,
                 c.full_public_business_name, c.business_entity_name, c.business_entity_type,
                 c.business_country, c.management_agency, c.management_contact_url,
-                c.parent_brand, c.overall_status
+                c.parent_brand, c.overall_status,
+                c.discovery_parent_id, c.discovery_root_keyword, c.discovery_depth,
+                c.discovery_path, c.network_expansion_yield, c.discovery_source_confidence
             ))
 
             # 2. Platform Account Table
@@ -205,13 +212,27 @@ class MasterLeadRepository:
                     INSERT INTO creator_business_contacts (
                         creator_id, account_id, contact_type, contact_value,
                         source_url, is_primary, email_syntax_valid, email_domain_has_mx,
-                        contact_purpose
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        verification_status, contact_purpose, provenance, confidence_score
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (
                     ct.creator_id, ct.account_id, ct.contact_type, ct.contact_value,
                     ct.source_url, 1 if ct.is_primary else 0,
                     1 if ct.email_syntax_valid else 0, 1 if ct.email_domain_has_mx else 0,
-                    ct.contact_purpose
+                    ct.verification_status, ct.contact_purpose,
+                    ct.provenance.value if hasattr(ct.provenance, 'value') else str(ct.provenance),
+                    ct.confidence_score
+                ))
+
+            # 8b. Creator Network Edges (Cross-platform discovery graph)
+            for edge in getattr(bundle, "network_edges", []):
+                cur.execute("""
+                    INSERT INTO creator_network_edges (
+                        source_creator_id, target_creator_id, edge_type,
+                        target_url, target_platform, target_handle, confidence
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    edge.source_creator_id, edge.target_creator_id, edge.edge_type,
+                    edge.target_url, edge.target_platform, edge.target_handle, edge.confidence
                 ))
 
             # 9. Partnership Invitations (Objektive Erkennung)

@@ -63,6 +63,16 @@ class LeadTier(str, Enum):
     TIER_D = "D" # Archive / Low priority
 
 
+class DataQualityStatus(str, Enum):
+    OBSERVED = "OBSERVED"           # Directly harvested from public profile
+    CALCULATED = "CALCULATED"       # Computed deterministically (ratios, statistics)
+    ESTIMATED = "ESTIMATED"         # Approximation
+    INFERRED = "INFERRED"           # Algorithmically inferred (e.g. classification)
+    SELF_REPORTED = "SELF_REPORTED" # Self-declared by creator in bio/text
+    VERIFIED = "VERIFIED"           # Cross-checked against ground truth
+    UNKNOWN = "UNKNOWN"             # Not known / unobserved
+
+
 class CreatorMasterRecord(BaseModel):
     creator_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     canonical_name: str
@@ -76,6 +86,13 @@ class CreatorMasterRecord(BaseModel):
     management_contact_url: Optional[str] = None
     parent_brand: Optional[str] = None
     overall_status: str = "ACTIVE"
+    # Recursive Discovery & Provenance Fields
+    discovery_parent_id: Optional[str] = None
+    discovery_root_keyword: Optional[str] = None
+    discovery_depth: int = 0
+    discovery_path: Optional[str] = None
+    network_expansion_yield: int = 0
+    discovery_source_confidence: float = 1.0
     created_at: str = Field(default_factory=lambda: datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
 
 
@@ -189,13 +206,26 @@ class CreatorProductRecord(BaseModel):
 class BusinessContactRecord(BaseModel):
     creator_id: str
     account_id: Optional[str] = None
-    contact_type: str = "EMAIL"
+    contact_type: str = "EMAIL" # EMAIL, CONTACT_PORTAL, MANAGEMENT_URL, TELEGRAM_DM, TECHNICAL_FEED_OWNER
     contact_value: str
     source_url: str
     is_primary: bool = True
-    email_syntax_valid: Optional[bool] = None
-    email_domain_has_mx: Optional[bool] = None
-    contact_purpose: str = "PARTNERSHIP"
+    email_syntax_valid: Optional[bool] = None # RFC 5322 syntax validity
+    email_domain_has_mx: Optional[bool] = None # DNS MX record verified
+    verification_status: str = "SYNTAX_VALIDATED" # SYNTAX_VALIDATED, MX_CONFIRMED, UNVERIFIED, TECHNICAL_FEED_OWNER
+    contact_purpose: str = "PARTNERSHIP" # PARTNERSHIP, BUSINESS_GENERAL, PRESS, TECHNICAL_HOSTING
+    provenance: DataQualityStatus = DataQualityStatus.OBSERVED
+    confidence_score: float = 1.0
+
+
+class CreatorNetworkEdgeRecord(BaseModel):
+    source_creator_id: str
+    target_creator_id: Optional[str] = None
+    edge_type: str = "LINKS_TO" # LINKS_TO, CO_HOSTS, INTERVIEWED, RECOMMENDS, COMMUNITY_LINK
+    target_url: str
+    target_platform: Optional[str] = None
+    target_handle: Optional[str] = None
+    confidence: float = 1.0
 
 
 class PartnershipInvitationRecord(BaseModel):
@@ -253,6 +283,7 @@ class FullCreatorProfileBundle(BaseModel):
     sponsors: List[CreatorSponsorRecord] = Field(default_factory=list)
     products: List[CreatorProductRecord] = Field(default_factory=list)
     contacts: List[BusinessContactRecord] = Field(default_factory=list)
+    network_edges: List[CreatorNetworkEdgeRecord] = Field(default_factory=list)
     invitation: Optional[PartnershipInvitationRecord] = None
     legal_review: Optional[LegalReviewRecord] = None
     score: Optional[CreatorScoreRecord] = None

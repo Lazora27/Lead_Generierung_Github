@@ -22,10 +22,67 @@ from discovery.youtube_discovery_engine import YouTubeDiscoveryEngine
 from discovery.substack_adapter import SubstackDiscoveryAdapter
 from discovery.reddit_adapter import RedditDiscoveryAdapter
 from discovery.podcast_adapter import PodcastDiscoveryAdapter
+from discovery.bluesky_adapter import BlueskyDiscoveryAdapter
+from discovery.github_adapter import GitHubDiscoveryAdapter
 from intelligence.keyword_engine import KeywordIntelligenceEngine
+from intelligence.funnel_telemetry import DiscoveryFunnelTelemetry
 from exports.master_exporter import MasterExporter
 
 console = Console()
+
+
+def cmd_funnel():
+    """
+    Displays the visual discovery funnel and platform efficiency matrix.
+    """
+    telemetry = DiscoveryFunnelTelemetry()
+    f = telemetry.get_global_funnel()
+
+    # 1. Visual Global Funnel
+    console.print(Panel(
+        f"[bold cyan]DISCOVERY CONVERSION FUNNEL[/]\n\n"
+        f"  1. Gefundene Suchergebnisse (Raw)      │  [bold white]{f['raw_search_results']:>6}[/]\n"
+        f"                                         ▼\n"
+        f"  2. Eindeutige Creator (Unique)          │  [bold cyan]{f['unique_creators']:>6}[/]  [dim]({f['conversion_rates']['raw_to_unique_pct']}%)[/]\n"
+        f"                                         ▼\n"
+        f"  3. Thematisch relevante Creator        │  [bold blue]{f['thematically_relevant']:>6}[/]\n"
+        f"                                         ▼\n"
+        f"  4. Aktive Creator (Reach Grade A/B/C)   │  [bold blue]{f['active_creators']:>6}[/]\n"
+        f"                                         ▼\n"
+        f"  5. Geschäftliche Kontaktkanäle         │  [bold green]{f['creators_with_business_contacts']:>6}[/]  [dim]({f['conversion_rates']['unique_to_contact_pct']}% d. Creator)[/]\n"
+        f"                                         ▼\n"
+        f"  6. Passende Kooperationshinweise       │  [bold yellow]{f['partnership_opportunities']:>6}[/]  [dim]({f['conversion_rates']['unique_to_intent_pct']}% d. Creator)[/]\n"
+        f"                                         ▼\n"
+        f"  7. Geprüfte Kooperationsanfragen       │  [bold yellow]{f['reviewed_for_outreach']:>6}[/]\n"
+        f"                                         ▼\n"
+        f"  8. ⚖️ Freigegebene Distributionspartner │  [bold green]{f['outreach_approved']:>6}[/]  [dim](§ 7 UWG Freigabe)[/]",
+        title="📊 End-to-End Discovery Funnel",
+        border_style="cyan"
+    ))
+
+    # 2. Platform Efficiency Matrix Table
+    matrix = telemetry.get_platform_efficiency_matrix()
+    tbl = Table(title="⚡ Plattform-Effizienz-Matrix", border_style="green")
+    tbl.add_column("Plattform", style="bold")
+    tbl.add_column("Accounts", justify="center")
+    tbl.add_column("Business E-Mails", justify="center", style="green")
+    tbl.add_column("Contact Rate", justify="center")
+    tbl.add_column("High-Intent Leads", justify="center", style="yellow")
+    tbl.add_column("Fehlerquote", justify="center")
+    tbl.add_column("Status", justify="center")
+
+    for row in matrix:
+        tbl.add_row(
+            row["platform"],
+            str(row["accounts_captured"]),
+            str(row["business_contacts"]),
+            row["contact_discovery_rate"],
+            str(row["high_intent_leads"]),
+            row["error_rate"],
+            row["status"]
+        )
+
+    console.print(tbl)
 
 
 def cmd_master_stats():
@@ -78,6 +135,22 @@ def cmd_discover_podcast(query: str, limit: int = 5):
     adapter = PodcastDiscoveryAdapter()
     bundles = adapter.discover_podcasts(query=query, limit=limit)
     console.print(f"[bold green]✓ Podcast Discovery abgeschlossen: {len(bundles)} Podcasts & RSS Feeds analysiert.[/]")
+    cmd_master_stats()
+
+
+def cmd_discover_bluesky(query: str, limit: int = 5):
+    console.print(f"[cyan]🚀 Starte Bluesky Discovery über AT Protocol für: '[bold]{query}[/]'...[/]")
+    adapter = BlueskyDiscoveryAdapter()
+    bundles = adapter.discover_creators(query=query, limit=limit)
+    console.print(f"[bold green]✓ Bluesky Discovery abgeschlossen: {len(bundles)} Trader/Analysten erfasst.[/]")
+    cmd_master_stats()
+
+
+def cmd_discover_github(query: str, limit: int = 5):
+    console.print(f"[cyan]🚀 Starte GitHub Quant Discovery für: '[bold]{query}[/]'...[/]")
+    adapter = GitHubDiscoveryAdapter()
+    bundles = adapter.discover_quant_creators(query=query, limit=limit)
+    console.print(f"[bold green]✓ GitHub Quant Discovery abgeschlossen: {len(bundles)} Algo-Trader & Repos erfasst.[/]")
     cmd_master_stats()
 
 
@@ -308,6 +381,16 @@ def main():
     p_pod.add_argument("--query", type=str, required=True, help="Suchbegriff (z.B. 'Prop Trading')")
     p_pod.add_argument("--limit", type=int, default=5, help="Anzahl Podcasts")
 
+    # discover-bluesky
+    p_bsky = subparsers.add_parser("discover-bluesky", help="Startet Bluesky Discovery über offenes AT Protocol")
+    p_bsky.add_argument("--query", type=str, required=True, help="Suchbegriff (z.B. 'Prop Trading')")
+    p_bsky.add_argument("--limit", type=int, default=5, help="Anzahl Profile")
+
+    # discover-github
+    p_gh = subparsers.add_parser("discover-github", help="Startet GitHub Quant & Algo Trader Discovery")
+    p_gh.add_argument("--query", type=str, default="algorithmic trading", help="Suchbegriff (z.B. 'backtesting trading')")
+    p_gh.add_argument("--limit", type=int, default=5, help="Anzahl Repos")
+
     # discover-batch
     p_batch = subparsers.add_parser("discover-batch", help="Führt einen automatisierten Multi-Keyword Discovery Run aus")
     p_batch.add_argument("--category", type=str, default="PROP_TRADING", help="Kategorie aus Keyword-Taxonomie")
@@ -316,6 +399,9 @@ def main():
 
     # export-master
     subparsers.add_parser("export-master", help="Exportiert Master Excel Workbook (5 Reiter) und Flat CSV")
+
+    # funnel
+    subparsers.add_parser("funnel", help="Zeigt den visuellen Discovery Conversion Funnel und die Plattform-Effizienz-Matrix")
 
     args = parser.parse_args()
 
@@ -327,6 +413,8 @@ def main():
         cmd_stats()
     elif args.command == "master-stats":
         cmd_master_stats()
+    elif args.command == "funnel":
+        cmd_funnel()
     elif args.command == "discover-youtube":
         cmd_discover_youtube(args.query, args.max)
     elif args.command == "discover-substack":
@@ -335,6 +423,10 @@ def main():
         cmd_discover_reddit(args.query, args.limit)
     elif args.command == "discover-podcast":
         cmd_discover_podcast(args.query, args.limit)
+    elif args.command == "discover-bluesky":
+        cmd_discover_bluesky(args.query, args.limit)
+    elif args.command == "discover-github":
+        cmd_discover_github(args.query, args.limit)
     elif args.command == "discover-batch":
         cmd_discover_batch(args.category, args.max_queries, args.results_per_query)
     elif args.command == "export-master":

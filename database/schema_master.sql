@@ -19,6 +19,13 @@ CREATE TABLE IF NOT EXISTS creators (
     management_contact_url TEXT,
     parent_brand TEXT,
     overall_status VARCHAR(24) DEFAULT 'ACTIVE',
+    -- Recursive Discovery & Provenance Fields
+    discovery_parent_id VARCHAR(36),
+    discovery_root_keyword TEXT,
+    discovery_depth INTEGER DEFAULT 0,
+    discovery_path TEXT, -- JSON breadcrumb array
+    network_expansion_yield INTEGER DEFAULT 0,
+    discovery_source_confidence REAL DEFAULT 1.0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -179,7 +186,10 @@ CREATE TABLE IF NOT EXISTS creator_business_contacts (
     is_primary INTEGER DEFAULT 0,
     email_syntax_valid INTEGER,
     email_domain_has_mx INTEGER,
-    contact_purpose VARCHAR(64), -- PARTNERSHIP, BUSINESS_GENERAL, PRESS
+    verification_status VARCHAR(32) DEFAULT 'SYNTAX_VALIDATED', -- SYNTAX_VALIDATED, MX_CONFIRMED, UNVERIFIED, TECHNICAL_FEED_OWNER
+    contact_purpose VARCHAR(64), -- PARTNERSHIP, BUSINESS_GENERAL, PRESS, TECHNICAL_HOSTING
+    provenance VARCHAR(32) DEFAULT 'OBSERVED', -- OBSERVED, CALCULATED, ESTIMATED, INFERRED, SELF_REPORTED, VERIFIED, UNKNOWN
+    confidence_score REAL DEFAULT 1.0,
     discovered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     verified_at TIMESTAMP,
     FOREIGN KEY(creator_id) REFERENCES creators(creator_id) ON DELETE CASCADE
@@ -300,9 +310,11 @@ CREATE TABLE IF NOT EXISTS creator_network_edges (
     edge_id INTEGER PRIMARY KEY AUTOINCREMENT,
     source_creator_id VARCHAR(36) NOT NULL,
     target_creator_id VARCHAR(36),
-    edge_type VARCHAR(32) NOT NULL, -- LINKS_TO, CO_HOSTS, INTERVIEWED, RECOMMENDS
+    edge_type VARCHAR(32) NOT NULL, -- LINKS_TO, CO_HOSTS, INTERVIEWED, RECOMMENDS, COMMUNITY_LINK
     target_url TEXT NOT NULL,
     target_platform VARCHAR(32),
+    target_handle TEXT,
+    confidence REAL DEFAULT 1.0,
     discovered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(source_creator_id) REFERENCES creators(creator_id) ON DELETE CASCADE
 );

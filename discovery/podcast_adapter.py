@@ -34,9 +34,18 @@ from scrapers.text_analyzer import extract_emails, clean_email
 logger = logging.getLogger("PodcastAdapter")
 
 
+PODCAST_HOSTING_DOMAINS = {
+    'anchor.fm', 'spotify.com', 'riverside.fm', 'transistor.fm',
+    'libsyn.com', 'buzzsprout.com', 'podbean.com', 'hubhopper.com',
+    'acast.com', 'megaphone.fm', 'simplecast.com', 'rss.com',
+    'spreaker.com', 'redcircle.com', 'captivate.fm', 'omny.fm'
+}
+
+
 class PodcastDiscoveryAdapter:
     """
     Discovers podcasts via Apple iTunes Search API and extracts direct host emails from RSS feeds.
+    Distinguishes technical feed owners from actual creator business contacts.
     """
 
     SEARCH_ENDPOINT = "https://itunes.apple.com/search"
@@ -185,18 +194,27 @@ class PodcastDiscoveryAdapter:
         # 4. Contacts (RSS <itunes:email> and bio extracted emails)
         contacts = []
         if host_email:
+            em_domain = host_email.split('@')[-1].lower() if '@' in host_email else ''
+            is_tech_owner = any(hd in em_domain for hd in PODCAST_HOSTING_DOMAINS)
+            c_type = "TECHNICAL_FEED_OWNER" if is_tech_owner else "EMAIL"
+            v_status = "TECHNICAL_FEED_OWNER" if is_tech_owner else "SYNTAX_VALIDATED"
+            c_purpose = "TECHNICAL_HOSTING" if is_tech_owner else "PARTNERSHIP"
+            c_conf = 0.4 if is_tech_owner else 0.85
+
             contacts.append(BusinessContactRecord(
                 creator_id=creator_id,
                 account_id=account_id,
-                contact_type="EMAIL",
+                contact_type=c_type,
                 contact_value=host_email,
                 source_url=feed_url or view_url,
-                is_primary=True,
+                is_primary=(not is_tech_owner),
                 email_syntax_valid=True,
-                contact_purpose="PARTNERSHIP"
+                verification_status=v_status,
+                contact_purpose=c_purpose,
+                confidence_score=c_conf
             ))
 
-        # Check description for additional emails
+        # Check description for additional explicit creator business emails
         extra_emails = extract_emails(description)
         for e in extra_emails:
             ce = clean_email(e)
@@ -207,9 +225,11 @@ class PodcastDiscoveryAdapter:
                     contact_type="EMAIL",
                     contact_value=ce,
                     source_url=view_url,
-                    is_primary=False,
+                    is_primary=True, # Explicit bio email takes precedence over RSS host
                     email_syntax_valid=True,
-                    contact_purpose="PARTNERSHIP"
+                    verification_status="SYNTAX_VALIDATED",
+                    contact_purpose="PARTNERSHIP",
+                    confidence_score=0.9
                 ))
 
         # 5. Partnership Intent Scoring

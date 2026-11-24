@@ -1,6 +1,7 @@
 """
 Master SQLite Repository for the Omni Creator Intelligence Engine.
 Persists normalized multi-platform creator profiles across 22 relational tables.
+Strictly separates Intent Scoring from Legal Outreach Approval.
 """
 import sqlite3
 import json
@@ -20,8 +21,13 @@ class MasterLeadRepository:
         self._init_master_schema()
 
     def _get_connection(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.db_path))
+        conn = sqlite3.connect(str(self.db_path), timeout=10.0)
         conn.row_factory = sqlite3.Row
+        # Enable WAL mode, foreign keys, and busy timeout
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA busy_timeout=5000")
+        conn.execute("PRAGMA synchronous=NORMAL")
         return conn
 
     def _init_master_schema(self):
@@ -31,6 +37,19 @@ class MasterLeadRepository:
                 sql = f.read()
             with self._get_connection() as conn:
                 conn.executescript(sql)
+
+    def find_creator_by_platform_id(self, platform: str, native_id: str) -> Optional[str]:
+        """
+        Finds existing creator_id by platform native ID to prevent duplicates.
+        """
+        with self._get_connection() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT creator_id FROM creator_platform_accounts WHERE platform = ? AND platform_native_id = ?",
+                (platform, native_id)
+            )
+            row = cur.fetchone()
+            return row["creator_id"] if row else None
 
     def save_creator_bundle(self, bundle: FullCreatorProfileBundle) -> str:
         """
@@ -43,21 +62,21 @@ class MasterLeadRepository:
         with self._get_connection() as conn:
             cur = conn.cursor()
 
-            # 1. Creators Master Table
+            # 1. Creators Master Table (Immutable creator_id)
             cur.execute("""
                 INSERT INTO creators (
-                    global_creator_id, canonical_name, first_name, account_type,
+                    creator_id, canonical_name, first_name, account_type,
                     full_public_business_name, business_entity_name, business_entity_type,
                     business_country, management_agency, management_contact_url,
                     parent_brand, overall_status, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-                ON CONFLICT(global_creator_id) DO UPDATE SET
+                ON CONFLICT(creator_id) DO UPDATE SET
                     canonical_name = excluded.canonical_name,
                     first_name = COALESCE(excluded.first_name, creators.first_name),
                     business_country = COALESCE(excluded.business_country, creators.business_country),
                     updated_at = CURRENT_TIMESTAMP
             """, (
-                c.global_creator_id, c.canonical_name, c.first_name, c.account_type.value,
+                c.creator_id, c.canonical_name, c.first_name, c.account_type.value,
                 c.full_public_business_name, c.business_entity_name, c.business_entity_type,
                 c.business_country, c.management_agency, c.management_contact_url,
                 c.parent_brand, c.overall_status
@@ -66,7 +85,7 @@ class MasterLeadRepository:
             # 2. Platform Account Table
             cur.execute("""
                 INSERT INTO creator_platform_accounts (
-                    account_id, global_creator_id, platform, platform_native_id,
+                    account_id, creator_id, platform, platform_native_id,
                     handle, canonical_url, avatar_url, banner_url, verified_badge,
                     primary_language, account_creation_date, account_age_days,
                     identity_match_confidence, last_crawled_at
@@ -77,7 +96,7 @@ class MasterLeadRepository:
                     verified_badge = excluded.verified_badge,
                     last_crawled_at = CURRENT_TIMESTAMP
             """, (
-                acc.account_id, acc.global_creator_id, acc.platform.value, acc.platform_native_id,
+                acc.account_id, acc.creator_id, acc.platform.value, acc.platform_native_id,
                 acc.handle, acc.canonical_url, acc.avatar_url, acc.banner_url,
                 1 if acc.verified_badge else 0, acc.primary_language, acc.account_creation_date,
                 acc.account_age_days, acc.identity_match_confidence
@@ -89,17 +108,20 @@ class MasterLeadRepository:
                     account_id, follower_count, total_views, total_content_count,
                     recent_avg_views, recent_median_views, recent_min_views, recent_max_views,
                     views_p25, views_p75, views_p90, views_standard_deviation,
-                    views_to_sub_ratio, audience_health_grade, long_form_avg_views,
-                    short_form_avg_views, livestream_avg_views, recent_avg_likes,
-                    recent_avg_comments, likes_to_views_ratio, comments_to_views_ratio,
-                    engagement_rate_by_views, last_content_date, days_since_last_content,
-                    content_frequency_monthly, activity_status, performance_sample_size
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    views_to_sub_ratio, audience_reach_grade, audience_authenticity,
+                    long_form_avg_views, short_form_avg_views, livestream_avg_views,
+                    recent_avg_likes, recent_avg_comments, likes_to_views_ratio,
+                    comments_to_views_ratio, engagement_rate_by_views, last_content_date,
+                    days_since_last_content, content_frequency_monthly, activity_status,
+                    performance_sample_size
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 perf.account_id, perf.follower_count, perf.total_views, perf.total_content_count,
                 perf.recent_avg_views, perf.recent_median_views, perf.recent_min_views, perf.recent_max_views,
                 perf.views_p25, perf.views_p75, perf.views_p90, perf.views_standard_deviation,
-                perf.views_to_sub_ratio, perf.audience_health_grade.value if perf.audience_health_grade else None,
+                perf.views_to_sub_ratio,
+                perf.audience_reach_grade.value if perf.audience_reach_grade else None,
+                perf.audience_authenticity,
                 perf.long_form_avg_views, perf.short_form_avg_views, perf.livestream_avg_views,
                 perf.recent_avg_likes, perf.recent_avg_comments, perf.likes_to_views_ratio,
                 perf.comments_to_views_ratio, perf.engagement_rate_by_views, perf.last_content_date,
@@ -107,7 +129,7 @@ class MasterLeadRepository:
                 perf.performance_sample_size
             ))
 
-            # 4. Recent Content Items
+            # 4. Content Items
             for item in bundle.content_items:
                 cur.execute("""
                     INSERT INTO creator_content (
@@ -130,7 +152,7 @@ class MasterLeadRepository:
                 top = bundle.topics
                 cur.execute("""
                     INSERT INTO creator_topics (
-                        global_creator_id, prop_trading_relevance_score, forex_relevance_score,
+                        creator_id, prop_trading_relevance_score, forex_relevance_score,
                         futures_relevance_score, crypto_relevance_score, investing_relevance_score,
                         quant_finance_relevance_score, wealth_creation_score, economics_relevance_score,
                         trading_psychology_score, algorithmic_trading_score, technical_analysis_score,
@@ -138,11 +160,11 @@ class MasterLeadRepository:
                         dominant_keywords_json, semantic_similarity_score, topic_classification_confidence,
                         updated_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-                    ON CONFLICT(global_creator_id) DO UPDATE SET
+                    ON CONFLICT(creator_id) DO UPDATE SET
                         trading_asset_class = excluded.trading_asset_class,
                         updated_at = CURRENT_TIMESTAMP
                 """, (
-                    top.global_creator_id, top.prop_trading_relevance_score, top.forex_relevance_score,
+                    top.creator_id, top.prop_trading_relevance_score, top.forex_relevance_score,
                     top.futures_relevance_score, top.crypto_relevance_score, top.investing_relevance_score,
                     top.quant_finance_relevance_score, top.wealth_creation_score, top.economics_relevance_score,
                     top.trading_psychology_score, top.algorithmic_trading_score, top.technical_analysis_score,
@@ -155,12 +177,12 @@ class MasterLeadRepository:
             for sp in bundle.sponsors:
                 cur.execute("""
                     INSERT INTO creator_sponsors (
-                        global_creator_id, account_id, sponsor_name, sponsor_category,
+                        creator_id, account_id, sponsor_name, sponsor_category,
                         is_prop_firm, affiliate_code, affiliate_url, evidence_url,
                         detection_confidence
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (
-                    sp.global_creator_id, sp.account_id, sp.sponsor_name, sp.sponsor_category,
+                    sp.creator_id, sp.account_id, sp.sponsor_name, sp.sponsor_category,
                     1 if sp.is_prop_firm else 0, sp.affiliate_code, sp.affiliate_url, sp.evidence_url,
                     sp.detection_confidence
                 ))
@@ -169,11 +191,11 @@ class MasterLeadRepository:
             for pr in bundle.products:
                 cur.execute("""
                     INSERT INTO creator_products (
-                        global_creator_id, product_category, platform_used, product_name,
+                        creator_id, product_category, platform_used, product_name,
                         product_url, public_price, member_count
                     ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """, (
-                    pr.global_creator_id, pr.product_category, pr.platform_used, pr.product_name,
+                    pr.creator_id, pr.product_category, pr.platform_used, pr.product_name,
                     pr.product_url, pr.public_price, pr.member_count
                 ))
 
@@ -181,54 +203,171 @@ class MasterLeadRepository:
             for ct in bundle.contacts:
                 cur.execute("""
                     INSERT INTO creator_business_contacts (
-                        global_creator_id, account_id, contact_type, contact_value,
+                        creator_id, account_id, contact_type, contact_value,
                         source_url, is_primary, email_syntax_valid, email_domain_has_mx,
                         contact_purpose
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (
-                    ct.global_creator_id, ct.account_id, ct.contact_type, ct.contact_value,
+                    ct.creator_id, ct.account_id, ct.contact_type, ct.contact_value,
                     ct.source_url, 1 if ct.is_primary else 0,
                     1 if ct.email_syntax_valid else 0, 1 if ct.email_domain_has_mx else 0,
                     ct.contact_purpose
                 ))
 
-            # 9. Partnership Invitations (§ 7 UWG Audit)
+            # 9. Partnership Invitations (Objektive Erkennung)
             if bundle.invitation:
                 inv = bundle.invitation
                 cur.execute("""
                     INSERT INTO creator_partnership_invitations (
-                        global_creator_id, account_id, invitation_statement, proof_snippet,
-                        source_url, partnership_type, partnership_intent_score,
-                        score_breakdown_json, legal_category
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        creator_id, account_id, partnership_intent_detected,
+                        invitation_statement, proof_snippet, source_url,
+                        partnership_type, partnership_intent_score, offer_scope_match,
+                        score_breakdown_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (
-                    inv.global_creator_id, inv.account_id, inv.invitation_statement, inv.proof_snippet,
-                    inv.source_url, inv.partnership_type, inv.partnership_intent_score,
-                    inv.score_breakdown_json, inv.legal_category
+                    inv.creator_id, inv.account_id, 1 if inv.partnership_intent_detected else 0,
+                    inv.invitation_statement, inv.proof_snippet, inv.source_url,
+                    inv.partnership_type, inv.partnership_intent_score, inv.offer_scope_match,
+                    inv.score_breakdown_json
                 ))
 
-            # 10. Strategic Lead Scores
+            # 10. Legal Reviews (Freigabe strikt entkoppelt von Intent-Score!)
+            if bundle.legal_review:
+                rev = bundle.legal_review
+                cur.execute("""
+                    INSERT INTO creator_legal_reviews (
+                        creator_id, legal_category, legal_review_status, outreach_approved,
+                        contact_permission_basis, do_not_contact, opt_out_timestamp,
+                        contact_restriction_reason, reviewed_by, reviewed_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(creator_id) DO UPDATE SET
+                        legal_category = excluded.legal_category,
+                        legal_review_status = excluded.legal_review_status,
+                        outreach_approved = excluded.outreach_approved
+                """, (
+                    rev.creator_id, rev.legal_category, rev.legal_review_status,
+                    1 if rev.outreach_approved else 0, rev.contact_permission_basis,
+                    1 if rev.do_not_contact else 0, rev.opt_out_timestamp,
+                    rev.contact_restriction_reason, rev.reviewed_by, rev.reviewed_at
+                ))
+
+            # 11. Strategic Lead Scores & Prop-Firm Fit
             if bundle.score:
                 sc = bundle.score
                 cur.execute("""
                     INSERT INTO creator_scores (
-                        global_creator_id, niche_relevance_score, reach_score,
+                        creator_id, niche_relevance_score, reach_score,
                         engagement_score, commercial_alignment_score, partnership_intent_score,
+                        free_collaboration_fit_score, research_content_fit_score,
                         strategic_partner_score, overall_lead_score, lead_tier,
                         recommended_partnership_type, recommended_resource_type, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-                    ON CONFLICT(global_creator_id) DO UPDATE SET
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT(creator_id) DO UPDATE SET
                         overall_lead_score = excluded.overall_lead_score,
                         lead_tier = excluded.lead_tier,
                         updated_at = CURRENT_TIMESTAMP
                 """, (
-                    sc.global_creator_id, sc.niche_relevance_score, sc.reach_score,
+                    sc.creator_id, sc.niche_relevance_score, sc.reach_score,
                     sc.engagement_score, sc.commercial_alignment_score, sc.partnership_intent_score,
+                    sc.free_collaboration_fit_score, sc.research_content_fit_score,
                     sc.strategic_partner_score, sc.overall_lead_score, sc.lead_tier.value,
                     sc.recommended_partnership_type, sc.recommended_resource_type
                 ))
 
-        return c.global_creator_id
+        return c.creator_id
+
+    def save_prop_firm_fits(self, creator_id: str, fits: List[Any]):
+        """
+        Saves calculated prop firm alignments for a creator.
+        """
+        with self._get_connection() as conn:
+            cur = conn.cursor()
+            for f in fits:
+                name = getattr(f, "prop_firm_name", str(f))
+                score = getattr(f, "fit_score", 0.0)
+                pitch = getattr(f, "recommended_pitch", "")
+                cur.execute("""
+                    INSERT INTO creator_prop_firm_fit (creator_id, prop_firm_name, fit_score, recommended_pitch)
+                    VALUES (?, ?, ?, ?)
+                """, (creator_id, name, score, pitch))
+
+    def create_job(self, job_id: str, platform: str, query_string: str):
+        with self._get_connection() as conn:
+            cur = conn.cursor()
+            cur.execute("""
+                INSERT INTO discovery_jobs (job_id, platform, query_string, job_status, started_at)
+                VALUES (?, ?, ?, 'RUNNING', CURRENT_TIMESTAMP)
+            """, (job_id, platform, query_string))
+
+    def update_job(
+        self,
+        job_id: str,
+        status: str,
+        results_found: int,
+        new_creators: int,
+        error_message: Optional[str] = None
+    ):
+        with self._get_connection() as conn:
+            cur = conn.cursor()
+            cur.execute("""
+                UPDATE discovery_jobs
+                SET job_status = ?,
+                    results_found = ?,
+                    new_creators_discovered = ?,
+                    completed_at = CURRENT_TIMESTAMP,
+                    error_message = ?
+                WHERE job_id = ?
+            """, (status, results_found, new_creators, error_message, job_id))
+
+    def log_dead_letter(self, platform: str, target_identifier: str, failure_reason: str):
+        with self._get_connection() as conn:
+            cur = conn.cursor()
+            cur.execute("""
+                INSERT INTO dead_letter_queue (platform, target_identifier, failure_reason, retry_count, first_failed_at, last_failed_at)
+                VALUES (?, ?, ?, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+            """, (platform, target_identifier, failure_reason))
+
+    def save_checkpoint(self, platform: str, last_identifier: str, processed_count: int, state_json: Optional[str] = None):
+        with self._get_connection() as conn:
+            cur = conn.cursor()
+            cur.execute("""
+                INSERT INTO checkpoints (platform, last_identifier, processed_count, updated_at, state_json)
+                VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?)
+                ON CONFLICT(platform) DO UPDATE SET
+                    last_identifier = excluded.last_identifier,
+                    processed_count = excluded.processed_count,
+                    updated_at = CURRENT_TIMESTAMP,
+                    state_json = excluded.state_json
+            """, (platform, last_identifier, processed_count, state_json))
+
+    def get_checkpoint(self, platform: str) -> Optional[Dict[str, Any]]:
+        with self._get_connection() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT * FROM checkpoints WHERE platform = ?", (platform,))
+            row = cur.fetchone()
+            return dict(row) if row else None
+
+    def get_all_creators_summary(self, limit: int = 100) -> List[Dict[str, Any]]:
+        query = """
+            SELECT c.creator_id, c.canonical_name, c.first_name, c.business_country,
+                   a.platform, a.handle, a.canonical_url,
+                   p.follower_count, p.recent_avg_views, p.views_to_sub_ratio, p.audience_reach_grade,
+                   i.partnership_intent_score, i.invitation_statement, i.offer_scope_match,
+                   r.legal_category, r.outreach_approved,
+                   s.overall_lead_score, s.lead_tier, s.strategic_partner_score
+            FROM creators c
+            LEFT JOIN creator_platform_accounts a ON c.creator_id = a.creator_id
+            LEFT JOIN creator_performance_snapshots p ON a.account_id = p.account_id
+            LEFT JOIN creator_partnership_invitations i ON c.creator_id = i.creator_id
+            LEFT JOIN creator_legal_reviews r ON c.creator_id = r.creator_id
+            LEFT JOIN creator_scores s ON c.creator_id = s.creator_id
+            ORDER BY s.overall_lead_score DESC NULLS LAST, p.follower_count DESC NULLS LAST
+            LIMIT ?
+        """
+        with self._get_connection() as conn:
+            cur = conn.cursor()
+            cur.execute(query, (limit,))
+            return [dict(r) for r in cur.fetchall()]
 
     def get_master_stats(self) -> Dict[str, Any]:
         with self._get_connection() as conn:
@@ -245,13 +384,17 @@ class MasterLeadRepository:
             cur.execute("SELECT COUNT(*) FROM creator_business_contacts WHERE contact_type = 'EMAIL'")
             emails_cnt = cur.fetchone()[0]
 
-            cur.execute("SELECT COUNT(*) FROM creator_partnership_invitations WHERE legal_category = 'GREEN'")
-            green_invitations = cur.fetchone()[0]
+            cur.execute("SELECT COUNT(*) FROM creator_legal_reviews WHERE legal_category = 'GREEN'")
+            green_leads = cur.fetchone()[0]
+
+            cur.execute("SELECT COUNT(*) FROM creator_legal_reviews WHERE outreach_approved = 1")
+            approved_for_outreach = cur.fetchone()[0]
 
             return {
                 "creators": creators_cnt,
                 "accounts": accounts_cnt,
                 "prop_firm_sponsorships": prop_sponsors_cnt,
                 "business_emails": emails_cnt,
-                "green_leads": green_invitations
+                "green_intent_leads": green_leads,
+                "outreach_approved": approved_for_outreach
             }

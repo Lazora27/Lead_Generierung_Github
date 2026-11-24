@@ -2,10 +2,11 @@
 YouTube Master Extractor (Single-Pass Logical Harvesting).
 Extracts all 40+ normalized creator intelligence metrics in one unified local execution.
 100% Zero-License Cost, Zero-API-Key, Local Execution.
+Uses immutable UUIDs and strictly separates Intent Scoring from Outreach Authorization.
 """
 import re
 import math
-import hashlib
+import uuid
 from typing import Optional, List, Dict, Any, Tuple
 import yt_dlp
 
@@ -20,11 +21,12 @@ from core.models_master import (
     CreatorProductRecord,
     BusinessContactRecord,
     PartnershipInvitationRecord,
+    LegalReviewRecord,
     CreatorScoreRecord,
     AccountType,
     PlatformType,
     TradingAssetClass,
-    AudienceHealthGrade,
+    AudienceReachGrade,
     LeadTier
 )
 from core.email_extractor import extract_clean_emails
@@ -33,7 +35,6 @@ from scrapers.text_analyzer import TextAnalyzer
 from database.storage_master import MasterLeadRepository
 
 
-# 1. Known Prop Firms & Brokers to detect in content descriptions & links
 KNOWN_PROP_FIRMS = {
     "apex": "Apex Trader Funding",
     "ftmo": "FTMO",
@@ -54,7 +55,6 @@ KNOWN_PROP_FIRMS = {
     "uprofit": "Uprofit Trader"
 }
 
-# 2. Known Monetization Platforms
 MONETIZATION_PLATFORMS = {
     "whop.com": "Whop",
     "skool.com": "Skool",
@@ -73,8 +73,8 @@ class YouTubeMasterExtractor:
     Unified extraction engine for YouTube creators.
     """
 
-    def __init__(self, repository: Optional[MasterLeadRepository] = None):
-        self.repo = repository or MasterLeadRepository()
+    def __init__(self, repository: Optional[MasterLeadRepository] = None, repo: Optional[MasterLeadRepository] = None):
+        self.repo = repo or repository or MasterLeadRepository()
         self.scorer = PartnershipIntentScorer()
 
     def extract_channel(
@@ -107,13 +107,13 @@ class YouTubeMasterExtractor:
         # 1. CORE CHANNEL IDENTIFIERS
         channel_id = info.get('channel_id') or info.get('id')
         channel_title = info.get('channel') or info.get('uploader') or info.get('title') or "Unknown Channel"
-        handle = info.get('uploader_id') or (f"@{info.get('id')}" if info.get('id', '').startswith('@') else None)
+        handle = info.get('uploader_id') or (f"@{info.get('id')}" if str(info.get('id', '')).startswith('@') else None)
         canonical_url = info.get('channel_url') or info.get('webpage_url') or channel_url
         description = info.get('description') or ""
 
-        # Global Creator ID: hash or clean canonical handle
-        slug = re.sub(r'[^a-zA-Z0-9_]', '', (handle or channel_title).lower().replace(' ', '_'))
-        global_creator_id = f"gc_{slug[:24]}_{hashlib.md5(canonical_url.encode()).hexdigest()[:6]}"
+        # Check existing identity resolution
+        existing_creator_id = self.repo.find_creator_by_platform_id("YouTube", channel_id)
+        creator_id = existing_creator_id or str(uuid.uuid4())
         account_id = f"yt_{channel_id}"
 
         # Persona & First Name Detection
@@ -133,7 +133,7 @@ class YouTubeMasterExtractor:
 
         raw_entries = info.get('entries') or []
         
-        # If entries don't contain individual videos (e.g. root channel URL returned tabs), query /videos
+        # If root channel URL returned tabs without views, fetch /videos
         has_real_videos = any(e and e.get('view_count') is not None for e in raw_entries)
         if not has_real_videos and not channel_url.rstrip('/').endswith('/videos'):
             try:
@@ -171,7 +171,7 @@ class YouTubeMasterExtractor:
             )
             content_items.append(c_item)
 
-        # Statistical Metrics
+        # Statistical Metrics (Preserving NULL when unobserved)
         recent_avg = int(sum(recent_views) / len(recent_views)) if recent_views else None
         recent_median = int(self._calc_percentile(recent_views, 50)) if recent_views else None
         recent_min = min(recent_views) if recent_views else None
@@ -181,21 +181,21 @@ class YouTubeMasterExtractor:
         p90 = int(self._calc_percentile(recent_views, 90)) if recent_views else None
         std_dev = self._calc_std_dev(recent_views) if recent_views else None
 
-        # Engagement Ratio & Audience Health Grade
+        # Engagement Ratio & Audience Reach Grade
         v2s_ratio = round((recent_avg / subscriber_count * 100), 2) if (recent_avg and subscriber_count and subscriber_count > 0) else None
-        health_grade = self._evaluate_health_grade(v2s_ratio)
+        reach_grade = self._evaluate_reach_grade(v2s_ratio)
 
         # 3. SPONSORS, PRODUCTS & COMMERCIAL DNA DETECTION
         full_text_to_scan = f"{channel_title}\n{description}\n" + "\n".join(c.title for c in content_items)
-        sponsors = self._detect_sponsors(full_text_to_scan, global_creator_id, account_id, canonical_url)
-        products = self._detect_products(full_text_to_scan, global_creator_id)
+        sponsors = self._detect_sponsors(full_text_to_scan, creator_id, account_id, canonical_url)
+        products = self._detect_products(full_text_to_scan, creator_id)
 
         # 4. TRADING ASSET CLASS & THEMATIC MAPPING
         asset_class = self._determine_asset_class(full_text_to_scan)
         tags = info.get('tags') or []
 
         topics_record = CreatorTopicsRecord(
-            global_creator_id=global_creator_id,
+            creator_id=creator_id,
             prop_trading_relevance_score=self._calculate_relevance(full_text_to_scan, ["prop", "funded", "combine", "evaluation", "payout"]),
             forex_relevance_score=self._calculate_relevance(full_text_to_scan, ["forex", "fx", "eurusd", "pips", "mt4", "mt5"]),
             futures_relevance_score=self._calculate_relevance(full_text_to_scan, ["futures", "nq", "es", "nasdaq", "cme", "ninjatrader"]),
@@ -211,7 +211,7 @@ class YouTubeMasterExtractor:
         contacts: List[BusinessContactRecord] = []
         for em in extracted_emails:
             contacts.append(BusinessContactRecord(
-                global_creator_id=global_creator_id,
+                creator_id=creator_id,
                 account_id=account_id,
                 contact_type="EMAIL",
                 contact_value=em,
@@ -222,7 +222,7 @@ class YouTubeMasterExtractor:
                 contact_purpose="PARTNERSHIP"
             ))
 
-        # Partnership Intent Scoring
+        # Partnership Intent Scoring (Algorithmic Detection)
         statement, proof = TextAnalyzer.extract_statement_and_proof(description)
         part_type = TextAnalyzer.determine_partnership_type(description)
         scoring_res = self.scorer.evaluate(
@@ -232,15 +232,25 @@ class YouTubeMasterExtractor:
         )
 
         invitation_record = PartnershipInvitationRecord(
-            global_creator_id=global_creator_id,
+            creator_id=creator_id,
             account_id=account_id,
+            partnership_intent_detected=bool(scoring_res.score > 20),
             invitation_statement=statement,
             proof_snippet=proof,
             source_url=canonical_url,
             partnership_type=part_type.value,
             partnership_intent_score=scoring_res.score,
-            score_breakdown_json=scoring_res.breakdown.model_dump_json(),
-            legal_category=scoring_res.category.value
+            offer_scope_match="DIRECT_MATCH" if scoring_res.score >= 65 else ("POSSIBLE_MATCH" if scoring_res.score >= 35 else "UNLIKELY"),
+            score_breakdown_json=scoring_res.breakdown.model_dump_json()
+        )
+
+        # Legal Review Status (STRICT SEPARATION: Intent != Outreach Approval)
+        legal_review_record = LegalReviewRecord(
+            creator_id=creator_id,
+            legal_category=scoring_res.category.value,
+            legal_review_status="PENDING_REVIEW",
+            outreach_approved=False, # STRICT: Requires human / compliance review before sending!
+            contact_permission_basis=f"Algorithmic Intent Score {scoring_res.score}/100: {scoring_res.legal_justification}"
         )
 
         # 6. STRATEGIC LEAD SCORE & TIER
@@ -256,12 +266,14 @@ class YouTubeMasterExtractor:
         tier = self._calculate_lead_tier(overall_score, scoring_res.score)
 
         score_record = CreatorScoreRecord(
-            global_creator_id=global_creator_id,
+            creator_id=creator_id,
             niche_relevance_score=topics_record.prop_trading_relevance_score,
             reach_score=reach_score,
             engagement_score=engagement_score,
             commercial_alignment_score=85.0 if sponsors else 40.0,
             partnership_intent_score=float(scoring_res.score),
+            free_collaboration_fit_score=75.0 if part_type.value in ["Content Partnership", "Research & Data Partnership"] else 30.0,
+            research_content_fit_score=80.0 if "research" in full_text_to_scan.lower() else 45.0,
             strategic_partner_score=overall_score,
             overall_lead_score=overall_score,
             lead_tier=tier,
@@ -271,7 +283,7 @@ class YouTubeMasterExtractor:
 
         # BUNDLE ASSEMBLY
         creator_record = CreatorMasterRecord(
-            global_creator_id=global_creator_id,
+            creator_id=creator_id,
             canonical_name=channel_title,
             first_name=first_name,
             account_type=account_type,
@@ -281,7 +293,7 @@ class YouTubeMasterExtractor:
 
         account_record = PlatformAccountRecord(
             account_id=account_id,
-            global_creator_id=global_creator_id,
+            creator_id=creator_id,
             platform=PlatformType.YOUTUBE,
             platform_native_id=channel_id,
             handle=handle,
@@ -306,7 +318,8 @@ class YouTubeMasterExtractor:
             views_p90=p90,
             views_standard_deviation=std_dev,
             views_to_sub_ratio=v2s_ratio,
-            audience_health_grade=health_grade,
+            audience_reach_grade=reach_grade,
+            audience_authenticity="UNKNOWN",
             performance_sample_size=len(recent_views)
         )
 
@@ -320,6 +333,7 @@ class YouTubeMasterExtractor:
             products=products,
             contacts=contacts,
             invitation=invitation_record,
+            legal_review=legal_review_record,
             score=score_record
         )
 
@@ -355,16 +369,16 @@ class YouTubeMasterExtractor:
         variance = sum((x - mean) ** 2 for x in data) / (len(data) - 1)
         return round(math.sqrt(variance), 1)
 
-    def _evaluate_health_grade(self, ratio: Optional[float]) -> AudienceHealthGrade:
+    def _evaluate_reach_grade(self, ratio: Optional[float]) -> AudienceReachGrade:
         if ratio is None:
-            return AudienceHealthGrade.GRADE_B
+            return AudienceReachGrade.GRADE_B
         if ratio >= 30.0:
-            return AudienceHealthGrade.GRADE_A
+            return AudienceReachGrade.GRADE_A
         if ratio >= 10.0:
-            return AudienceHealthGrade.GRADE_B
+            return AudienceReachGrade.GRADE_B
         if ratio >= 3.0:
-            return AudienceHealthGrade.GRADE_C
-        return AudienceHealthGrade.DEAD
+            return AudienceReachGrade.GRADE_C
+        return AudienceReachGrade.DEAD
 
     def _calculate_lead_tier(self, overall_score: float, intent_score: int) -> LeadTier:
         if overall_score >= 80.0 and intent_score >= 70:
@@ -396,16 +410,15 @@ class YouTubeMasterExtractor:
         matches = sum(len(re.findall(r'\b' + re.escape(kw) + r'\b', t)) for kw in keywords)
         return min(100.0, float(matches * 20.0))
 
-    def _detect_sponsors(self, text: str, global_id: str, account_id: str, source_url: str) -> List[CreatorSponsorRecord]:
+    def _detect_sponsors(self, text: str, creator_id: str, account_id: str, source_url: str) -> List[CreatorSponsorRecord]:
         t = text.lower()
         results = []
         for key, firm_name in KNOWN_PROP_FIRMS.items():
             if key in t:
-                # Look for discount code nearby
                 m_code = re.search(r'(?:code|use|discount|promo)[:\s]+([A-Z0-9_-]{3,16})\b', text, re.IGNORECASE)
                 aff_code = m_code.group(1) if m_code else None
                 results.append(CreatorSponsorRecord(
-                    global_creator_id=global_id,
+                    creator_id=creator_id,
                     account_id=account_id,
                     sponsor_name=firm_name,
                     sponsor_category="PROP_FIRM",
@@ -416,7 +429,7 @@ class YouTubeMasterExtractor:
                 ))
         return results
 
-    def _detect_products(self, text: str, global_id: str) -> List[CreatorProductRecord]:
+    def _detect_products(self, text: str, creator_id: str) -> List[CreatorProductRecord]:
         results = []
         for domain, name in MONETIZATION_PLATFORMS.items():
             if domain in text.lower():
@@ -424,7 +437,7 @@ class YouTubeMasterExtractor:
                 product_url = m_url.group(0) if m_url else f"https://{domain}"
                 cat = "PAID_COMMUNITY" if domain in ["whop.com", "skool.com", "launchpass.com"] else "COURSE_OR_DIGITAL"
                 results.append(CreatorProductRecord(
-                    global_creator_id=global_id,
+                    creator_id=creator_id,
                     product_category=cat,
                     platform_used=name,
                     product_name=f"{name} Community / Store",

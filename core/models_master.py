@@ -1,8 +1,9 @@
 """
 Master Data Models for Omni Lead Discovery & Creator Intelligence Engine.
 Defines normalized entities matching the 22-table relational schema.
-Strictly uses None (NULL) for missing or unobserved metrics.
+Uses immutable UUIDs and strictly enforces separation between Intent Scoring and Outreach Approval.
 """
+import uuid
 from datetime import datetime
 from enum import Enum
 from typing import Optional, List, Dict, Any
@@ -14,6 +15,8 @@ class AccountType(str, Enum):
     MEDIA_BRAND = "MEDIA_BRAND"
     COMMUNITY = "COMMUNITY"
     COMPANY = "COMPANY"
+    NEWSLETTER = "NEWSLETTER"
+    PODCAST = "PODCAST"
 
 
 class PlatformType(str, Enum):
@@ -45,11 +48,11 @@ class TradingAssetClass(str, Enum):
     UNKNOWN = "UNKNOWN"
 
 
-class AudienceHealthGrade(str, Enum):
-    GRADE_A = "A"    # Ratio > 30% (Hyperactive / Viral)
-    GRADE_B = "B"    # Ratio 10% - 30% (Healthy)
-    GRADE_C = "C"    # Ratio 3% - 10% (Sub-par)
-    DEAD = "DEAD"    # Ratio < 3% (Dormant / Fake)
+class AudienceReachGrade(str, Enum):
+    GRADE_A = "A"    # Ratio > 30% (Hyperactive / High reach)
+    GRADE_B = "B"    # Ratio 10% - 30% (Solid reach)
+    GRADE_C = "C"    # Ratio 3% - 10% (Low relative reach)
+    DEAD = "DEAD"    # Ratio < 3% (Dormant)
 
 
 class LeadTier(str, Enum):
@@ -57,11 +60,11 @@ class LeadTier(str, Enum):
     TIER_A = "A" # Top 5%
     TIER_B = "B" # Good standard partner
     TIER_C = "C" # Lower priority
-    TIER_D = "D" # Archive / Not recommended
+    TIER_D = "D" # Archive / Low priority
 
 
 class CreatorMasterRecord(BaseModel):
-    global_creator_id: str
+    creator_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     canonical_name: str
     first_name: Optional[str] = None
     account_type: AccountType = AccountType.CREATOR
@@ -78,7 +81,7 @@ class CreatorMasterRecord(BaseModel):
 
 class PlatformAccountRecord(BaseModel):
     account_id: str
-    global_creator_id: str
+    creator_id: str
     platform: PlatformType
     platform_native_id: Optional[str] = None
     handle: Optional[str] = None
@@ -106,7 +109,8 @@ class PerformanceSnapshotRecord(BaseModel):
     views_p90: Optional[int] = None
     views_standard_deviation: Optional[float] = None
     views_to_sub_ratio: Optional[float] = None
-    audience_health_grade: Optional[AudienceHealthGrade] = None
+    audience_reach_grade: Optional[AudienceReachGrade] = None
+    audience_authenticity: str = "UNKNOWN" # Public data cannot prove bot absence
     long_form_avg_views: Optional[int] = None
     short_form_avg_views: Optional[int] = None
     livestream_avg_views: Optional[int] = None
@@ -140,7 +144,7 @@ class ContentItemRecord(BaseModel):
 
 
 class CreatorTopicsRecord(BaseModel):
-    global_creator_id: str
+    creator_id: str
     prop_trading_relevance_score: Optional[float] = None
     forex_relevance_score: Optional[float] = None
     futures_relevance_score: Optional[float] = None
@@ -161,7 +165,7 @@ class CreatorTopicsRecord(BaseModel):
 
 
 class CreatorSponsorRecord(BaseModel):
-    global_creator_id: str
+    creator_id: str
     account_id: Optional[str] = None
     sponsor_name: str
     sponsor_category: str = "PROP_FIRM"
@@ -173,7 +177,7 @@ class CreatorSponsorRecord(BaseModel):
 
 
 class CreatorProductRecord(BaseModel):
-    global_creator_id: str
+    creator_id: str
     product_category: str
     platform_used: str
     product_name: Optional[str] = None
@@ -183,7 +187,7 @@ class CreatorProductRecord(BaseModel):
 
 
 class BusinessContactRecord(BaseModel):
-    global_creator_id: str
+    creator_id: str
     account_id: Optional[str] = None
     contact_type: str = "EMAIL"
     contact_value: str
@@ -195,36 +199,52 @@ class BusinessContactRecord(BaseModel):
 
 
 class PartnershipInvitationRecord(BaseModel):
-    global_creator_id: str
+    creator_id: str
     account_id: Optional[str] = None
+    partnership_intent_detected: bool = True
     invitation_statement: str
     proof_snippet: str
     source_url: str
     partnership_type: str = "Content Partnership"
     partnership_intent_score: int
+    offer_scope_match: str = "POSSIBLE_MATCH"
     score_breakdown_json: Optional[str] = None
-    legal_category: str = "GREEN"
+
+
+class LegalReviewRecord(BaseModel):
+    creator_id: str
+    legal_category: str = "YELLOW"
+    legal_review_status: str = "PENDING_REVIEW"
+    outreach_approved: bool = False # STRENG DEFAULT FALSE: Intent Score does not mean automatic send authorization!
+    contact_permission_basis: Optional[str] = None
+    do_not_contact: bool = False
+    opt_out_timestamp: Optional[str] = None
+    contact_restriction_reason: Optional[str] = None
+    reviewed_by: Optional[str] = None
+    reviewed_at: Optional[str] = None
 
 
 class CreatorScoreRecord(BaseModel):
-    global_creator_id: str
-    niche_relevance_score: float
-    reach_score: float
-    engagement_score: float
-    commercial_alignment_score: float
-    partnership_intent_score: float
-    strategic_partner_score: float
-    overall_lead_score: float
+    creator_id: str
+    niche_relevance_score: float = 0.0
+    reach_score: float = 0.0
+    engagement_score: float = 0.0
+    commercial_alignment_score: float = 0.0
+    partnership_intent_score: float = 0.0
+    free_collaboration_fit_score: float = 50.0
+    research_content_fit_score: float = 50.0
+    strategic_partner_score: float = 0.0
+    overall_lead_score: float = 0.0
     lead_tier: LeadTier = LeadTier.TIER_B
-    recommended_partnership_type: str
-    recommended_resource_type: str
+    recommended_partnership_type: str = "Brand Partnership"
+    recommended_resource_type: str = "Research Data / Tools"
+
+
+# Alias for compatibility
+StrategicLeadScoreRecord = CreatorScoreRecord
 
 
 class FullCreatorProfileBundle(BaseModel):
-    """
-    Complete consolidated aggregate bundle containing all relational dimensions
-    for a single creator across platforms.
-    """
     creator: CreatorMasterRecord
     account: PlatformAccountRecord
     performance: PerformanceSnapshotRecord
@@ -234,4 +254,5 @@ class FullCreatorProfileBundle(BaseModel):
     products: List[CreatorProductRecord] = Field(default_factory=list)
     contacts: List[BusinessContactRecord] = Field(default_factory=list)
     invitation: Optional[PartnershipInvitationRecord] = None
+    legal_review: Optional[LegalReviewRecord] = None
     score: Optional[CreatorScoreRecord] = None

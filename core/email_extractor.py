@@ -100,3 +100,13 @@ def extract_clean_emails(text: str) -> List[str]:
         return (tier, len(em))
 
     return sorted(list(valid_emails), key=sort_key)
+
+
+# Aliases
+extract_emails = extract_clean_emails
+
+def clean_email(email: Optional[str]) -> Optional[str]:
+    if not email:
+        return None
+    cleaned = email.strip(".,;:()<>[]\"' ").lower()
+    return cleaned if is_valid_business_email(cleaned) else None

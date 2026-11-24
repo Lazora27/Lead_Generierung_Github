@@ -17,8 +17,85 @@ from pipeline.lead_engine import LeadGenerationEngine
 from pipeline.query_generator import QueryGenerator
 from config.settings import default_settings
 from config.keywords import SEARCH_KEYWORDS
+from database.storage_master import MasterLeadRepository
+from discovery.youtube_discovery_engine import YouTubeDiscoveryEngine
+from discovery.substack_adapter import SubstackDiscoveryAdapter
+from discovery.reddit_adapter import RedditDiscoveryAdapter
+from discovery.podcast_adapter import PodcastDiscoveryAdapter
+from intelligence.keyword_engine import KeywordIntelligenceEngine
+from exports.master_exporter import MasterExporter
 
 console = Console()
+
+
+def cmd_master_stats():
+    """
+    Displays real-time relational counts across master database tables.
+    """
+    repo = MasterLeadRepository()
+    stats = repo.get_master_stats()
+    
+    table = Table(title="💎 Master Creator Database Relational Telemetry", border_style="cyan")
+    table.add_column("Entity / Metrik", style="bold")
+    table.add_column("Anzahl", justify="center", style="bold green")
+
+    table.add_row("Total Creators", str(stats["creators"]))
+    table.add_row("Connected Accounts", str(stats["accounts"]))
+    table.add_row("Verified Business Emails", str(stats["business_emails"]))
+    table.add_row("Prop-Firm Sponsor Alignments", str(stats["prop_firm_sponsorships"]))
+    table.add_row("🟢 High-Intent Qualified Leads", str(stats["green_intent_leads"]))
+    table.add_row("⚖️ Outreach Approved (§ 7 UWG)", str(stats["outreach_approved"]))
+    
+    console.print(table)
+
+
+def cmd_discover_youtube(query: str, max_results: int = 5):
+    console.print(f"[cyan]🚀 Starte YouTube Discovery für Query: '[bold]{query}[/]' (Max: {max_results})...[/]")
+    engine = YouTubeDiscoveryEngine()
+    bundles = engine.discover_from_query(query=query, max_results=max_results)
+    console.print(f"[bold green]✓ Discovery abgeschlossen: {len(bundles)} neue Creator-Profile extrahiert und in DB persistiert.[/]")
+    cmd_master_stats()
+
+
+def cmd_discover_substack(query: str, limit: int = 5):
+    console.print(f"[cyan]🚀 Starte Substack Discovery für: '[bold]{query}[/]'...[/]")
+    adapter = SubstackDiscoveryAdapter()
+    bundles = adapter.discover_newsletters(query=query, limit=limit)
+    console.print(f"[bold green]✓ Substack Discovery abgeschlossen: {len(bundles)} Newsletter erfasst.[/]")
+    cmd_master_stats()
+
+
+def cmd_discover_reddit(query: str, limit: int = 5):
+    console.print(f"[cyan]🚀 Starte Reddit Community Discovery für: '[bold]{query}[/]'...[/]")
+    adapter = RedditDiscoveryAdapter()
+    bundles = adapter.discover_communities(query=query, limit=limit)
+    console.print(f"[bold green]✓ Reddit Discovery abgeschlossen: {len(bundles)} Subreddits erfasst.[/]")
+    cmd_master_stats()
+
+
+def cmd_discover_podcast(query: str, limit: int = 5):
+    console.print(f"[cyan]🚀 Starte Podcast Discovery für: '[bold]{query}[/]'...[/]")
+    adapter = PodcastDiscoveryAdapter()
+    bundles = adapter.discover_podcasts(query=query, limit=limit)
+    console.print(f"[bold green]✓ Podcast Discovery abgeschlossen: {len(bundles)} Podcasts & RSS Feeds analysiert.[/]")
+    cmd_master_stats()
+
+
+def cmd_discover_batch(category: str = "PROP_TRADING", max_queries: int = 3, results_per_query: int = 5):
+    console.print(f"[bold cyan]⚡ Starte automatisierten Discovery-Batch für Kategorie: {category}...[/]")
+    engine = YouTubeDiscoveryEngine()
+    bundles = engine.run_discovery_batch(category=category, max_queries=max_queries, results_per_query=results_per_query)
+    console.print(f"[bold green]✓ Batch Discovery erfolgreich abgeschlossen! {len(bundles)} Profile verarbeitet.[/]")
+    cmd_master_stats()
+
+
+def cmd_export_master():
+    console.print("[cyan]📊 Generiere Master Excel Workbook und CSV...[/]")
+    exporter = MasterExporter()
+    excel_path = exporter.export_excel()
+    csv_path = exporter.export_csv()
+    console.print(f"[bold green]✓ Excel Workbook erstellt:[/] {excel_path}")
+    console.print(f"[bold green]✓ Flat CSV erstellt:[/] {csv_path}")
 
 
 def cmd_test_statement(statement: str, email: str = "partner@example.com"):
@@ -208,6 +285,38 @@ def main():
     p_serve = subparsers.add_parser("dashboard", help="Startet das interaktive Web Dashboard")
     p_serve.add_argument("--port", type=int, default=8088)
 
+    # master-stats
+    subparsers.add_parser("master-stats", help="Zeigt relationale Master-Datenbank Kennzahlen über alle 22 Tabellen")
+
+    # discover-youtube
+    p_yt = subparsers.add_parser("discover-youtube", help="Startet YouTube Discovery über Keyword-Suche ohne API-Key")
+    p_yt.add_argument("--query", type=str, required=True, help="Suchbegriff (z.B. 'Apex Trader Funding')")
+    p_yt.add_argument("--max", type=int, default=5, help="Maximale Anzahl Kanäle")
+
+    # discover-substack
+    p_sub = subparsers.add_parser("discover-substack", help="Startet Substack Newsletter Discovery")
+    p_sub.add_argument("--query", type=str, required=True, help="Suchbegriff (z.B. 'Futures Trading')")
+    p_sub.add_argument("--limit", type=int, default=5, help="Anzahl Newsletter")
+
+    # discover-reddit
+    p_red = subparsers.add_parser("discover-reddit", help="Startet Reddit Community Discovery")
+    p_red.add_argument("--query", type=str, required=True, help="Suchbegriff (z.B. 'Daytrading')")
+    p_red.add_argument("--limit", type=int, default=5, help="Anzahl Subreddits")
+
+    # discover-podcast
+    p_pod = subparsers.add_parser("discover-podcast", help="Startet Apple Podcasts & RSS Host-Email Discovery")
+    p_pod.add_argument("--query", type=str, required=True, help="Suchbegriff (z.B. 'Prop Trading')")
+    p_pod.add_argument("--limit", type=int, default=5, help="Anzahl Podcasts")
+
+    # discover-batch
+    p_batch = subparsers.add_parser("discover-batch", help="Führt einen automatisierten Multi-Keyword Discovery Run aus")
+    p_batch.add_argument("--category", type=str, default="PROP_TRADING", help="Kategorie aus Keyword-Taxonomie")
+    p_batch.add_argument("--max-queries", type=int, default=3, help="Anzahl Suchbegriffe")
+    p_batch.add_argument("--results-per-query", type=int, default=5, help="Ergebnisse je Suchbegriff")
+
+    # export-master
+    subparsers.add_parser("export-master", help="Exportiert Master Excel Workbook (5 Reiter) und Flat CSV")
+
     args = parser.parse_args()
 
     if args.command == "test":
@@ -216,6 +325,20 @@ def main():
         cmd_seed_demo()
     elif args.command == "stats":
         cmd_stats()
+    elif args.command == "master-stats":
+        cmd_master_stats()
+    elif args.command == "discover-youtube":
+        cmd_discover_youtube(args.query, args.max)
+    elif args.command == "discover-substack":
+        cmd_discover_substack(args.query, args.limit)
+    elif args.command == "discover-reddit":
+        cmd_discover_reddit(args.query, args.limit)
+    elif args.command == "discover-podcast":
+        cmd_discover_podcast(args.query, args.limit)
+    elif args.command == "discover-batch":
+        cmd_discover_batch(args.category, args.max_queries, args.results_per_query)
+    elif args.command == "export-master":
+        cmd_export_master()
     elif args.command == "export":
         cmd_export()
     elif args.command == "queries":

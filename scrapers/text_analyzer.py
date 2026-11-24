@@ -5,6 +5,7 @@ Extracts the exact invitation statement, proof context, and determines partnersh
 import re
 from typing import Tuple, Optional
 from core.models import PartnershipType
+from core.email_extractor import extract_emails, clean_email, extract_clean_emails
 
 
 class TextAnalyzer:

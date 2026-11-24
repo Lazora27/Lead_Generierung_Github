@@ -1,10 +1,13 @@
--- MASTER RELATIONAL DATABASE SCHEMA FOR OMNI LEAD DISCOVERY & CREATOR INTELLIGENCE
--- Supports full 421-metric lifecycle across 18+ platforms
--- Strictly uses NULL for missing/unobserved metrics (Never default to 0 for unknown values)
+-- MASTER RELATIONAL DATABASE SCHEMA FOR OMNI CREATOR DISCOVERY & STRATEGIC INTELLIGENCE
+-- Configured for high-throughput, atomic safety and zero-license-cost operation
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+PRAGMA busy_timeout = 5000;
+PRAGMA synchronous = NORMAL;
 
--- 1. MASTER CREATOR ENTITY (Plattformübergreifender Master-Eintrag)
+-- 1. MASTER CREATOR ENTITY (Immutable UUID-based Identity)
 CREATE TABLE IF NOT EXISTS creators (
-    global_creator_id VARCHAR(64) PRIMARY KEY, -- e.g. "gc_mark_tilbury_a1f9"
+    creator_id VARCHAR(36) PRIMARY KEY, -- Immutable UUIDv7 / UUID4
     canonical_name TEXT NOT NULL,
     first_name VARCHAR(64),
     account_type VARCHAR(32) DEFAULT 'CREATOR', -- CREATOR, MEDIA_BRAND, COMMUNITY, COMPANY
@@ -20,13 +23,15 @@ CREATE TABLE IF NOT EXISTS creators (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE INDEX IF NOT EXISTS idx_creators_canonical_name ON creators(canonical_name);
+
 -- 2. PLATFORM ACCOUNTS (Konten pro Plattform: YouTube, X, Substack, Insta, etc.)
 CREATE TABLE IF NOT EXISTS creator_platform_accounts (
-    account_id VARCHAR(80) PRIMARY KEY, -- e.g. "yt_UCxgAuX3XZROujMmGphN_scA"
-    global_creator_id VARCHAR(64) NOT NULL,
+    account_id VARCHAR(128) PRIMARY KEY, -- e.g. "yt_UCxgAuX3XZROujMmGphN_scA"
+    creator_id VARCHAR(36) NOT NULL,
     platform VARCHAR(32) NOT NULL, -- YouTube, Instagram, Reddit, Substack, Telegram, etc.
     platform_native_id TEXT, -- e.g. Channel ID "UC..." or Reddit username
-    handle VARCHAR(128), -- e.g. "@marktilbury"
+    handle VARCHAR(128),
     canonical_url TEXT NOT NULL,
     avatar_url TEXT,
     banner_url TEXT,
@@ -37,17 +42,17 @@ CREATE TABLE IF NOT EXISTS creator_platform_accounts (
     identity_match_confidence REAL DEFAULT 1.0,
     first_discovered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     last_crawled_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY(global_creator_id) REFERENCES creators(global_creator_id) ON DELETE CASCADE
+    FOREIGN KEY(creator_id) REFERENCES creators(creator_id) ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_acc_global_id ON creator_platform_accounts(global_creator_id);
+CREATE INDEX IF NOT EXISTS idx_acc_creator_id ON creator_platform_accounts(creator_id);
 CREATE INDEX IF NOT EXISTS idx_acc_platform ON creator_platform_accounts(platform);
 CREATE INDEX IF NOT EXISTS idx_acc_handle ON creator_platform_accounts(handle);
 
--- 3. PERFORMANCE SNAPSHOTS (Historische Reichweiten- & Engagement-Messungen)
+-- 3. PERFORMANCE SNAPSHOTS (Zeitreihen-Messungen mit p25, Median, p75, p90)
 CREATE TABLE IF NOT EXISTS creator_performance_snapshots (
     snapshot_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    account_id VARCHAR(80) NOT NULL,
+    account_id VARCHAR(128) NOT NULL,
     captured_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     follower_count BIGINT,
     total_views BIGINT,
@@ -61,7 +66,8 @@ CREATE TABLE IF NOT EXISTS creator_performance_snapshots (
     views_p90 INTEGER,
     views_standard_deviation REAL,
     views_to_sub_ratio REAL,
-    audience_health_grade VARCHAR(8), -- A, B, C, DEAD
+    audience_reach_grade VARCHAR(8), -- A, B, C, DEAD (Reichweiten-Kategorie)
+    audience_authenticity VARCHAR(16) DEFAULT 'UNKNOWN', -- Öffentliche Daten können keine Bot-Freiheit beweisen!
     long_form_avg_views INTEGER,
     short_form_avg_views INTEGER,
     livestream_avg_views INTEGER,
@@ -83,8 +89,8 @@ CREATE INDEX IF NOT EXISTS idx_perf_date ON creator_performance_snapshots(captur
 
 -- 4. RECENT CONTENT ITEMS (Einzelne Videos, Posts, Newsletter-Ausgaben)
 CREATE TABLE IF NOT EXISTS creator_content (
-    content_id VARCHAR(128) PRIMARY KEY, -- e.g. "yt_video_uy2JLqwiZpU"
-    account_id VARCHAR(80) NOT NULL,
+    content_id VARCHAR(128) PRIMARY KEY, -- e.g. "yt_vid_uy2JLqwiZpU"
+    account_id VARCHAR(128) NOT NULL,
     platform_native_content_id TEXT,
     title TEXT NOT NULL,
     content_url TEXT NOT NULL,
@@ -106,7 +112,7 @@ CREATE INDEX IF NOT EXISTS idx_content_acc ON creator_content(account_id);
 -- 5. SEMANTIC TOPICS & TRADING RELEVANCE MATRIX
 CREATE TABLE IF NOT EXISTS creator_topics (
     topic_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    global_creator_id VARCHAR(64) UNIQUE NOT NULL,
+    creator_id VARCHAR(36) UNIQUE NOT NULL,
     prop_trading_relevance_score REAL,
     forex_relevance_score REAL,
     futures_relevance_score REAL,
@@ -125,14 +131,14 @@ CREATE TABLE IF NOT EXISTS creator_topics (
     semantic_similarity_score REAL,
     topic_classification_confidence REAL,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY(global_creator_id) REFERENCES creators(global_creator_id) ON DELETE CASCADE
+    FOREIGN KEY(creator_id) REFERENCES creators(creator_id) ON DELETE CASCADE
 );
 
 -- 6. SPONSORING & AFFILIATE INTELLIGENCE
 CREATE TABLE IF NOT EXISTS creator_sponsors (
     sponsor_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    global_creator_id VARCHAR(64) NOT NULL,
-    account_id VARCHAR(80),
+    creator_id VARCHAR(36) NOT NULL,
+    account_id VARCHAR(128),
     sponsor_name VARCHAR(128) NOT NULL,
     sponsor_category VARCHAR(64), -- PROP_FIRM, BROKER, EXCHANGE, SOFTWARE
     is_prop_firm INTEGER DEFAULT 0,
@@ -142,16 +148,16 @@ CREATE TABLE IF NOT EXISTS creator_sponsors (
     first_detected_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     last_detected_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     detection_confidence REAL DEFAULT 1.0,
-    FOREIGN KEY(global_creator_id) REFERENCES creators(global_creator_id) ON DELETE CASCADE
+    FOREIGN KEY(creator_id) REFERENCES creators(creator_id) ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_sponsor_global ON creator_sponsors(global_creator_id);
+CREATE INDEX IF NOT EXISTS idx_sponsor_creator ON creator_sponsors(creator_id);
 CREATE INDEX IF NOT EXISTS idx_sponsor_name ON creator_sponsors(sponsor_name);
 
 -- 7. COMMERCIAL DNA & MONETIZATION
 CREATE TABLE IF NOT EXISTS creator_products (
     product_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    global_creator_id VARCHAR(64) NOT NULL,
+    creator_id VARCHAR(36) NOT NULL,
     product_category VARCHAR(64) NOT NULL, -- PAID_COMMUNITY, TRADING_COURSE, MENTORSHIP, SIGNALS, EA_INDICATOR, SOFTWARE
     platform_used VARCHAR(64), -- Whop, Skool, Gumroad, LaunchPass, Teachable, Patreon
     product_name TEXT,
@@ -159,14 +165,14 @@ CREATE TABLE IF NOT EXISTS creator_products (
     public_price REAL,
     member_count INTEGER,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY(global_creator_id) REFERENCES creators(global_creator_id) ON DELETE CASCADE
+    FOREIGN KEY(creator_id) REFERENCES creators(creator_id) ON DELETE CASCADE
 );
 
 -- 8. BUSINESS CONTACTS (Bereinigte, verifizierte Kontaktkanäle)
 CREATE TABLE IF NOT EXISTS creator_business_contacts (
     contact_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    global_creator_id VARCHAR(64) NOT NULL,
-    account_id VARCHAR(80),
+    creator_id VARCHAR(36) NOT NULL,
+    account_id VARCHAR(128),
     contact_type VARCHAR(32) NOT NULL, -- EMAIL, CONTACT_PORTAL, MANAGEMENT_URL, TELEGRAM_DM
     contact_value TEXT NOT NULL,
     source_url TEXT NOT NULL,
@@ -176,50 +182,82 @@ CREATE TABLE IF NOT EXISTS creator_business_contacts (
     contact_purpose VARCHAR(64), -- PARTNERSHIP, BUSINESS_GENERAL, PRESS
     discovered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     verified_at TIMESTAMP,
-    FOREIGN KEY(global_creator_id) REFERENCES creators(global_creator_id) ON DELETE CASCADE
+    FOREIGN KEY(creator_id) REFERENCES creators(creator_id) ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_contact_email ON creator_business_contacts(contact_value);
+CREATE INDEX IF NOT EXISTS idx_contact_val ON creator_business_contacts(contact_value);
 
--- 9. PARTNERSHIP INVITATIONS (§ 7 UWG AUDIT TRAIL)
+-- 9. PARTNERSHIP INVITATIONS & RECHTLICHE TRENNUNG (§ 7 UWG AUDIT)
+-- Wichtig: Intent Score bedeutet NIEMALS automatische Versandfreigabe!
 CREATE TABLE IF NOT EXISTS creator_partnership_invitations (
     invitation_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    global_creator_id VARCHAR(64) NOT NULL,
-    account_id VARCHAR(80),
+    creator_id VARCHAR(36) NOT NULL,
+    account_id VARCHAR(128),
+    partnership_intent_detected INTEGER DEFAULT 1,
     invitation_statement TEXT NOT NULL,
     proof_snippet TEXT NOT NULL,
     source_url TEXT NOT NULL,
     partnership_type VARCHAR(64),
     partnership_intent_score INTEGER NOT NULL,
+    offer_scope_match VARCHAR(32) DEFAULT 'POSSIBLE_MATCH', -- DIRECT_MATCH, POSSIBLE_MATCH, UNLIKELY
     score_breakdown_json TEXT,
-    legal_category VARCHAR(16) NOT NULL, -- GREEN, YELLOW, RED
     detected_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY(global_creator_id) REFERENCES creators(global_creator_id) ON DELETE CASCADE
+    FOREIGN KEY(creator_id) REFERENCES creators(creator_id) ON DELETE CASCADE
 );
 
--- 10. STRATEGIC SCORING & LEAD TIERS
+-- 10. RECHTLICHE COMPLIANCE & FREIGABESTATUS (Vollständig entkoppelt von Intent-Score!)
+CREATE TABLE IF NOT EXISTS creator_legal_reviews (
+    review_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    creator_id VARCHAR(36) UNIQUE NOT NULL,
+    legal_category VARCHAR(16) DEFAULT 'YELLOW', -- GREEN, YELLOW, RED (Empfehlung)
+    legal_review_status VARCHAR(32) DEFAULT 'PENDING_REVIEW', -- PENDING_REVIEW, APPROVED, REJECTED
+    outreach_approved INTEGER DEFAULT 0, -- Streng 0 (False) als Default! Nur nach Freigabe 1.
+    contact_permission_basis TEXT,
+    do_not_contact INTEGER DEFAULT 0,
+    opt_out_timestamp TIMESTAMP,
+    contact_restriction_reason TEXT,
+    reviewed_by TEXT,
+    reviewed_at TIMESTAMP,
+    FOREIGN KEY(creator_id) REFERENCES creators(creator_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_legal_approved ON creator_legal_reviews(outreach_approved);
+
+-- 11. STRATEGIC SCORING & CREATOR-PROP-FIRM FIT
 CREATE TABLE IF NOT EXISTS creator_scores (
     score_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    global_creator_id VARCHAR(64) UNIQUE NOT NULL,
+    creator_id VARCHAR(36) UNIQUE NOT NULL,
     niche_relevance_score REAL,
     reach_score REAL,
     engagement_score REAL,
     commercial_alignment_score REAL,
     partnership_intent_score REAL,
+    free_collaboration_fit_score REAL, -- Eignung für kostenlose Daten- & Content-Deals
+    research_content_fit_score REAL,
     strategic_partner_score REAL,
     overall_lead_score REAL,
-    lead_tier VARCHAR(8), -- S, A, B, C, D
+    lead_tier VARCHAR(8) DEFAULT 'B', -- S, A, B, C, D
     recommended_partnership_type VARCHAR(64),
     recommended_resource_type VARCHAR(64),
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY(global_creator_id) REFERENCES creators(global_creator_id) ON DELETE CASCADE
+    FOREIGN KEY(creator_id) REFERENCES creators(creator_id) ON DELETE CASCADE
 );
 
--- 11. COMMUNITIES & NEWSLETTERS & WEBSITES
+CREATE TABLE IF NOT EXISTS creator_prop_firm_fit (
+    fit_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    creator_id VARCHAR(36) NOT NULL,
+    prop_firm_name VARCHAR(64) NOT NULL,
+    fit_score REAL NOT NULL, -- 0.0 bis 100.0
+    recommended_pitch TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(creator_id) REFERENCES creators(creator_id) ON DELETE CASCADE
+);
+
+-- 12. COMMUNITIES, NEWSLETTERS & WEBSITES
 CREATE TABLE IF NOT EXISTS creator_communities (
     community_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    global_creator_id VARCHAR(64) NOT NULL,
-    platform VARCHAR(32) NOT NULL, -- Telegram, Discord, Reddit
+    creator_id VARCHAR(36) NOT NULL,
+    platform VARCHAR(32) NOT NULL, -- Telegram, Discord, Reddit, Whop, Skool
     community_name TEXT,
     community_url TEXT NOT NULL,
     member_count INTEGER,
@@ -227,12 +265,12 @@ CREATE TABLE IF NOT EXISTS creator_communities (
     external_links_allowed INTEGER,
     resource_sharing_allowed INTEGER,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY(global_creator_id) REFERENCES creators(global_creator_id) ON DELETE CASCADE
+    FOREIGN KEY(creator_id) REFERENCES creators(creator_id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS creator_newsletters (
     newsletter_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    global_creator_id VARCHAR(64) NOT NULL,
+    creator_id VARCHAR(36) NOT NULL,
     platform VARCHAR(32) NOT NULL, -- Substack, Beehiiv, Ghost
     title TEXT NOT NULL,
     newsletter_url TEXT NOT NULL,
@@ -241,12 +279,12 @@ CREATE TABLE IF NOT EXISTS creator_newsletters (
     accepts_submissions INTEGER,
     guest_content_allowed INTEGER,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY(global_creator_id) REFERENCES creators(global_creator_id) ON DELETE CASCADE
+    FOREIGN KEY(creator_id) REFERENCES creators(creator_id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS creator_websites (
     website_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    global_creator_id VARCHAR(64) NOT NULL,
+    creator_id VARCHAR(36) NOT NULL,
     domain VARCHAR(128) NOT NULL,
     website_type VARCHAR(32),
     has_rss INTEGER,
@@ -254,36 +292,66 @@ CREATE TABLE IF NOT EXISTS creator_websites (
     accepts_guest_posts INTEGER,
     has_comparison_pages INTEGER,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY(global_creator_id) REFERENCES creators(global_creator_id) ON DELETE CASCADE
+    FOREIGN KEY(creator_id) REFERENCES creators(creator_id) ON DELETE CASCADE
 );
 
--- 12. NETWORK EDGES (Creator Knowledge Graph)
+-- 13. NETWORK EDGES (Creator Knowledge Graph)
 CREATE TABLE IF NOT EXISTS creator_network_edges (
     edge_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    source_creator_id VARCHAR(64) NOT NULL,
-    target_creator_id VARCHAR(64),
-    edge_type VARCHAR(32) NOT NULL, -- LINKS_TO, CO_HOSTS, INTERVIEWED, RECOMMENDS, SECONDARY_CHANNEL
+    source_creator_id VARCHAR(36) NOT NULL,
+    target_creator_id VARCHAR(36),
+    edge_type VARCHAR(32) NOT NULL, -- LINKS_TO, CO_HOSTS, INTERVIEWED, RECOMMENDS
     target_url TEXT NOT NULL,
     target_platform VARCHAR(32),
     discovered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY(source_creator_id) REFERENCES creators(global_creator_id) ON DELETE CASCADE
+    FOREIGN KEY(source_creator_id) REFERENCES creators(creator_id) ON DELETE CASCADE
 );
 
--- 13. LEGAL AUDIT & OPT-OUT REGISTRY
-CREATE TABLE IF NOT EXISTS creator_legal_reviews (
-    review_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    global_creator_id VARCHAR(64) UNIQUE NOT NULL,
-    contact_permission_status VARCHAR(32) DEFAULT 'PENDING',
-    contact_permission_basis TEXT,
-    do_not_contact INTEGER DEFAULT 0,
-    opt_out_timestamp TIMESTAMP,
-    contact_restriction_reason TEXT,
-    reviewed_by TEXT,
-    reviewed_at TIMESTAMP,
-    FOREIGN KEY(global_creator_id) REFERENCES creators(global_creator_id) ON DELETE CASCADE
+-- 14. KEYWORD TAXONOMY & DISCOVERY INTELLIGENCE
+CREATE TABLE IF NOT EXISTS keyword_taxonomy (
+    keyword_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    parent_category VARCHAR(64) NOT NULL, -- e.g. "PROP_TRADING", "FUTURES"
+    keyword_term VARCHAR(128) UNIQUE NOT NULL,
+    relevance_weight REAL DEFAULT 1.0,
+    language VARCHAR(8) DEFAULT 'en',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- 14. CHECKPOINTS & LOGS (Crash Recovery & Monitoring)
+CREATE TABLE IF NOT EXISTS keyword_performance (
+    keyword_id INTEGER PRIMARY KEY,
+    search_count INTEGER DEFAULT 0,
+    total_results_count INTEGER DEFAULT 0,
+    unique_creators_found INTEGER DEFAULT 0,
+    qualified_leads_count INTEGER DEFAULT 0,
+    duplicate_ratio REAL DEFAULT 0.0,
+    efficiency_score REAL DEFAULT 0.0,
+    last_searched_at TIMESTAMP,
+    FOREIGN KEY(keyword_id) REFERENCES keyword_taxonomy(keyword_id) ON DELETE CASCADE
+);
+
+-- 15. DISCOVERY PIPELINE, QUEUES & MONITORING
+CREATE TABLE IF NOT EXISTS discovery_jobs (
+    job_id VARCHAR(64) PRIMARY KEY,
+    platform VARCHAR(32) NOT NULL,
+    query_string TEXT NOT NULL,
+    job_status VARCHAR(24) DEFAULT 'PENDING', -- PENDING, RUNNING, COMPLETED, FAILED
+    results_found INTEGER DEFAULT 0,
+    new_creators_discovered INTEGER DEFAULT 0,
+    started_at TIMESTAMP,
+    completed_at TIMESTAMP,
+    error_message TEXT
+);
+
+CREATE TABLE IF NOT EXISTS dead_letter_queue (
+    dlq_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    platform VARCHAR(32) NOT NULL,
+    target_identifier TEXT NOT NULL,
+    failure_reason TEXT NOT NULL,
+    retry_count INTEGER DEFAULT 0,
+    first_failed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    last_failed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS checkpoints (
     platform VARCHAR(32) PRIMARY KEY,
     last_identifier TEXT NOT NULL,

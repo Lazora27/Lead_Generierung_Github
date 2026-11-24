@@ -196,3 +196,17 @@ class PartnershipIntentScorer:
             recommended_outreach_angle=outreach_angle,
             legal_justification=legal_justification
         )
+
+    def score_text(self, text: str, detected_email: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Convenience dictionary wrapper around evaluate() for platform adapters.
+        """
+        res = self.evaluate(text=text, detected_email=detected_email)
+        return {
+            "intent_score": res.score,
+            "legal_category": res.category.value,
+            "offer_scope_match": "DIRECT_MATCH" if res.score >= 65 else ("POSSIBLE_MATCH" if res.score >= 35 else "UNLIKELY"),
+            "breakdown": res.breakdown.model_dump() if hasattr(res.breakdown, "model_dump") else res.breakdown.dict(),
+            "justification": res.legal_justification,
+            "matched_phrases": res.matched_phrases
+        }

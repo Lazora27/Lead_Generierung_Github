@@ -18,6 +18,8 @@ class TestEmailExtractor(unittest.TestCase):
         self.assertTrue(is_valid_business_email("info@50pips.com"))
         self.assertTrue(is_valid_business_email("collab@4xcube.com"))
         self.assertTrue(is_valid_business_email("partnerships@3m.com"))
+        self.assertTrue(is_valid_business_email("collab@2024.creator.com"))
+        self.assertTrue(is_valid_business_email("info@123.com"))
         self.assertEqual(clean_email("  Partnerships@Trader.COM. "), "partnerships@trader.com")
         self.assertIs(extract_emails, extract_clean_emails)
 
@@ -31,6 +33,7 @@ class TestEmailExtractor(unittest.TestCase):
             "pkg@^1.0.0.dev",
             "pkg@~1.2.3.io",
             "react@18.2.0.dev",
+            "pkg@2.0.dev",
         ]:
             with self.subTest(fake=fake):
                 self.assertFalse(is_valid_business_email(fake))
@@ -166,6 +169,19 @@ class TestEmailExtractor(unittest.TestCase):
                 "sponsor@creator.com",
                 "information@creator.com",
             ],
+        )
+
+    def test_coop_mixed_tokens_and_tie_break(self):
+        text = "Info: info@creator.com | Sales: partnership+sales@creator.com"
+        self.assertEqual(
+            extract_clean_emails(text),
+            ["partnership+sales@creator.com", "info@creator.com"],
+        )
+
+        tie_text = "A: collab@zeta.io | B: collab@alpha.io | C: collab@ab.io"
+        self.assertEqual(
+            extract_clean_emails(tie_text),
+            ["collab@ab.io", "collab@zeta.io", "collab@alpha.io"],
         )
 
 

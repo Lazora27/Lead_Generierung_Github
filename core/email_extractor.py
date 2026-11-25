@@ -15,7 +15,7 @@ _PACKAGE_SCOPE_PREFIX_REGEX = re.compile(r'@[A-Za-z0-9._-]+/$')
 
 # Common false positives & library version strings
 FORBIDDEN_PATTERNS = [
-    r'@\d+\.',                        # npm / library version string (e.g. aos@2.3.1, pkg@2.rc), allows digit-prefixed domains like 50pips.com
+    r'@\d+\.\d+',                     # npm / library version string (e.g. aos@2.3.1, react@18.2.0.dev), allows numeric-label domains like 2024.creator.com
     r'@[\^~]',                        # semver range prefix (e.g. pkg@^1.2.3, pkg@~1.2.3)
     r'\.(png|jpg|jpeg|gif|svg|webp)$',# image / asset file extensions
 ]
@@ -57,8 +57,6 @@ SECONDARY_BUSINESS_PREFIXES = [
     'business', 'creator', 'media', 'inquiries', 'inquiry',
     'contact', 'hello', 'management', 'info',
 ]
-
-PREFERRED_PREFIXES = COOP_PRIORITY_PREFIXES + SECONDARY_BUSINESS_PREFIXES
 
 FREE_EMAIL_DOMAINS = {'gmail.com', 'outlook.com', 'yahoo.com', 'hotmail.com'}
 

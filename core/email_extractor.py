@@ -15,7 +15,7 @@ _PACKAGE_SCOPE_PREFIX_REGEX = re.compile(r'@[A-Za-z0-9._-]+/$')
 
 # Common false positives & library version strings
 FORBIDDEN_PATTERNS = [
-    r'@\d',                           # npm / library version string (e.g. aos@2.3.1, pkg@2.rc)
+    r'@\d+\.',                        # npm / library version string (e.g. aos@2.3.1, pkg@2.rc), allows digit-prefixed domains like 50pips.com
     r'@[\^~]',                        # semver range prefix (e.g. pkg@^1.2.3, pkg@~1.2.3)
     r'\.(png|jpg|jpeg|gif|svg|webp)$',# image / asset file extensions
 ]
@@ -32,6 +32,8 @@ INVALID_TLDS = {
     'png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'ico', 'bmp', 'tiff', 'avif',
     'css', 'js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'json', 'yaml', 'yml',
     'toml', 'map', 'woff', 'woff2', 'ttf', 'eot', 'lock', 'pyc', 'wasm',
+    'rc', 'beta', 'alpha', 'txt', 'md', 'xml', 'html', 'htm', 'exe', 'zip',
+    'pdf', 'log', 'tmp', 'bak', 'py', 'php', 'sh',
     'local', 'localhost', 'localdomain', 'internal', 'invalid', 'example',
     'test', 'lan', 'home', 'corp', 'arpa',
 }
@@ -42,7 +44,7 @@ FORBIDDEN_LOCAL_PARTS = {
     'user', 'placeholder', 'dummy', 'fake',
     'noreply', 'no-reply', 'donotreply', 'do-not-reply',
     'root', 'postmaster', 'mailer-daemon',
-    'sentry', 'git', 'webpack', 'npm', 'analytics-consent-wrapper-onetrust',
+    'sentry', 'git', 'webpack', 'npm',
 }
 
 # High-intent partnership email prefixes (ordered by priority)
@@ -99,8 +101,8 @@ def is_valid_business_email(email: str) -> bool:
     if len(tld) < 2 or len(tld) > 24 or tld in INVALID_TLDS:
         return False
 
-    is_punycode = tld.startswith('xn--') and len(tld) > 4 and tld[4:].isalnum()
-    if not (tld.isalpha() or is_punycode):
+    is_punycode = tld.isascii() and tld.startswith('xn--') and len(tld) > 4 and tld[4:].isalnum()
+    if not ((tld.isascii() and tld.isalpha()) or is_punycode):
         return False
 
     return True
@@ -128,8 +130,9 @@ def extract_clean_emails(text: str) -> List[str]:
             valid_emails.add(cleaned.lower())
 
     def _prefix_rank(local_part: str, prefixes: List[str]) -> Optional[int]:
+        tokens = set(re.split(r'[._+-]+', local_part))
         for idx, prefix in enumerate(prefixes):
-            if prefix in local_part:
+            if prefix in tokens:
                 return idx
         return None
 

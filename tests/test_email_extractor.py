@@ -15,6 +15,9 @@ class TestEmailExtractor(unittest.TestCase):
         self.assertTrue(is_valid_business_email("partnerships@trader.com"))
         self.assertTrue(is_valid_business_email("support@company.org"))
         self.assertTrue(is_valid_business_email("host@anchor.fm"))
+        self.assertTrue(is_valid_business_email("info@50pips.com"))
+        self.assertTrue(is_valid_business_email("collab@4xcube.com"))
+        self.assertTrue(is_valid_business_email("partnerships@3m.com"))
         self.assertEqual(clean_email("  Partnerships@Trader.COM. "), "partnerships@trader.com")
         self.assertIs(extract_emails, extract_clean_emails)
 
@@ -34,7 +37,7 @@ class TestEmailExtractor(unittest.TestCase):
 
         text = (
             "Deps: handlebars@4.7.8 aos@2.3.1 pkg@2.rc pkg@^1.0.0.dev "
-            "pkg@~1.2.3.io react@18.2.0.dev. Reach us at collab@creator.io."
+            "foo@^1.2.3, (bar@2.3.1) pkg@~1.2.3.io react@18.2.0.dev. Reach us at collab@creator.io."
         )
         self.assertEqual(extract_clean_emails(text), ["collab@creator.io"])
 
@@ -94,6 +97,11 @@ class TestEmailExtractor(unittest.TestCase):
             "foo@bar.localhost",
             "foo@bar.internal",
             "foo@bar.invalid",
+            "foo@bar.txt",
+            "foo@bar.html",
+            "foo@bar.zip",
+            "foo@bar.rc",
+            "foo@bar.beta",
             "foo@bar..com",
             "foo@-bar.com",
         ]:
@@ -143,6 +151,22 @@ class TestEmailExtractor(unittest.TestCase):
         self.assertEqual(emails[0], "partnerships@creator.com")
         self.assertLess(emails.index("info@creator.com"), emails.index("alex@gmail.com"))
         self.assertLess(emails.index("support@creator.com"), emails.index("alex@gmail.com"))
+
+    def test_multiple_coop_prefixes_and_word_boundaries(self):
+        text = (
+            "Info: information@creator.com | Sponsor: sponsor@creator.com | "
+            "Collab: collab@creator.com | Partnerships: partnerships@creator.com"
+        )
+        emails = extract_clean_emails(text)
+        self.assertEqual(
+            emails,
+            [
+                "partnerships@creator.com",
+                "collab@creator.com",
+                "sponsor@creator.com",
+                "information@creator.com",
+            ],
+        )
 
 
 if __name__ == "__main__":

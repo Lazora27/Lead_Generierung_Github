@@ -22,6 +22,7 @@ if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
 from config.settings import default_settings  # noqa: E402
+from core.email_extractor import EMAIL_REGEX  # noqa: E402
 
 
 def open_readonly_connection(db_path: Union[Path, str]) -> sqlite3.Connection:
@@ -239,6 +240,14 @@ def _fetch_duplicate_rate(cur: sqlite3.Cursor, total_leads: int) -> Dict[str, An
     }
 
 
+def _sanitize_reason(reason: str) -> str:
+    """
+    Normalizes whitespace and redacts email addresses from free-text review reasons.
+    """
+    cleaned = " ".join(reason.split())
+    return EMAIL_REGEX.sub("[REDACTED_EMAIL]", cleaned)
+
+
 def _fetch_yellow_leads(cur: sqlite3.Cursor) -> List[Dict[str, Any]]:
     """
     Returns YELLOW leads with ONLY creator_id and non-PII review reasons.
@@ -264,7 +273,7 @@ def _fetch_yellow_leads(cur: sqlite3.Cursor) -> List[Dict[str, Any]]:
         cid = row["creator_id"]
         reasons = by_id.setdefault(cid, [])
         if row["contact_restriction_reason"]:
-            reason = str(row["contact_restriction_reason"]).strip()
+            reason = _sanitize_reason(str(row["contact_restriction_reason"]))
             if reason and reason not in reasons:
                 reasons.append(reason)
         if row["legal_review_status"]:
@@ -368,7 +377,7 @@ def format_report_markdown(report: Dict[str, Any]) -> str:
             lines.append("| Lead-ID | Gruende |")
             lines.append("|---|---|")
             for item in yellow_leads:
-                reasons_text = "; ".join(item["reasons"])
+                reasons_text = "; ".join(item["reasons"]).replace("|", "\\|")
                 lines.append(f"| `{item['creator_id']}` | {reasons_text} |")
         else:
             lines.append("_Keine Gelb-Leads vorhanden._")

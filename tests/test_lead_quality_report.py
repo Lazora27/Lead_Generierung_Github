@@ -447,3 +447,31 @@ def test_empty_db_handled_gracefully(tmp_path: Path):
     assert report["opt_out"]["opt_out_rate_pct"] == 0.0
     assert report["duplicates"]["duplicate_rate_pct"] == 0.0
     assert report["yellow_leads"] == []
+
+
+def test_yellow_reason_redacts_email_and_escapes_pipes(tmp_path: Path):
+    db_path = _build_fixture_db(tmp_path / "sanitize_test.db")
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            """
+            UPDATE creator_legal_reviews
+            SET contact_restriction_reason = ?
+            WHERE creator_id = ?
+            """,
+            ("Bereits per hans.mueller@x.de kontaktiert | Rueckfrage offen", "lead-003"),
+        )
+
+    report = generate_lead_quality_report(db_path, include_yellow=True)
+    rendered_md = format_report_markdown(report)
+    rendered_json = json.dumps(report, ensure_ascii=False)
+
+    assert "hans.mueller@x.de" not in rendered_md
+    assert "hans.mueller@x.de" not in rendered_json
+    assert "[REDACTED_EMAIL]" in rendered_json
+
+    yellow_row = next(
+        line for line in rendered_md.splitlines() if line.startswith("| `lead-003` |")
+    )
+    assert "Bereits per [REDACTED_EMAIL] kontaktiert \\| Rueckfrage offen" in yellow_row
+    # Unescaped pipe inside cell would produce more than 3 pipe delimiters on the row
+    assert yellow_row.replace("\\|", "").count("|") == 3

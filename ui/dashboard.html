@@ -292,7 +292,7 @@ async function loadDiscoveryTelemetry() {
         const telemetry = await res.json();
         if (telemetry && telemetry.pagination_truncated) {
             const rawEntries = Array.isArray(telemetry.truncated_platforms) ? telemetry.truncated_platforms : [];
-            const entries = rawEntries.filter(e => e !== null && typeof e === 'object' && !Array.isArray(e));
+            const entries = rawEntries.filter(e => Object.prototype.toString.call(e) === '[object Object]');
             const details = entries.map(e => {
                 const parts = [e.platform || 'UNKNOWN'];
                 if (e.max_pages != null) parts.push(`max_pages=${e.max_pages}`);

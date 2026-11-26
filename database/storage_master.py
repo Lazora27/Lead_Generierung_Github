@@ -429,20 +429,24 @@ class MasterLeadRepository:
         return self._parse_telemetry_checkpoint(cp)
 
     def list_discovery_telemetry_sessions(self) -> List[str]:
-        """Lists persisted discovery telemetry session IDs ordered by most recently updated."""
+        """Lists unique persisted discovery telemetry session IDs ordered by most recently updated."""
         prefix = f"{self.TELEMETRY_CHECKPOINT_PLATFORM}:"
+        escaped_prefix = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         with self._get_connection() as conn:
             cur = conn.cursor()
             cur.execute(
                 """
                 SELECT last_identifier
                 FROM checkpoints
-                WHERE platform LIKE ?
-                ORDER BY updated_at DESC, last_identifier ASC
+                WHERE platform LIKE ? ESCAPE '\\'
+                  AND last_identifier IS NOT NULL
+                  AND last_identifier != ''
+                GROUP BY last_identifier
+                ORDER BY MAX(updated_at) DESC, last_identifier ASC
                 """,
-                (f"{prefix}%",),
+                (f"{escaped_prefix}%",),
             )
-            return [row["last_identifier"] for row in cur.fetchall() if row["last_identifier"]]
+            return [row["last_identifier"] for row in cur.fetchall()]
 
     def get_checkpoint(self, platform: str) -> Optional[Dict[str, Any]]:
         with self._get_connection() as conn:

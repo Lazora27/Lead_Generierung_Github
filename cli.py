@@ -6,7 +6,7 @@ import sys
 import webbrowser
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
@@ -220,12 +220,12 @@ def cmd_discover_brand_matrix(brands: int = 5, limit: int = 5):
     cmd_master_stats()
 
 
-def cmd_export_master():
+def cmd_export_master(session_id: Optional[str] = None):
     console.print("[cyan]📊 Generiere Master Excel Workbook und CSV...[/]")
     exporter = MasterExporter()
-    excel_path = exporter.export_excel()
+    excel_path = exporter.export_excel(session_id=session_id)
     csv_path = exporter.export_csv()
-    telemetry_path = exporter.export_telemetry_json()
+    telemetry_path = exporter.export_telemetry_json(session_id=session_id)
     console.print(f"[bold green]✓ Excel Workbook erstellt:[/] {excel_path}")
     console.print(f"[bold green]✓ Flat CSV erstellt:[/] {csv_path}")
     if telemetry_path is not None:
@@ -474,7 +474,8 @@ def main():
     p_bm.add_argument("--limit", type=int, default=5, help="Anzahl Resultate je Plattform & Brand")
 
     # export-master
-    subparsers.add_parser("export-master", help="Exportiert Master Excel Workbook (5 Reiter) und Flat CSV")
+    p_em = subparsers.add_parser("export-master", help="Exportiert Master Excel Workbook (5 Reiter) und Flat CSV")
+    p_em.add_argument("--session-id", type=str, default=None, help="Optionale Discovery Session-ID für Telemetrie-Export")
 
     # funnel
     subparsers.add_parser("funnel", help="Zeigt den visuellen Discovery Conversion Funnel und die Plattform-Effizienz-Matrix")
@@ -510,7 +511,7 @@ def main():
     elif args.command == "discover-brand-matrix":
         cmd_discover_brand_matrix(args.brands, args.limit)
     elif args.command == "export-master":
-        cmd_export_master()
+        cmd_export_master(session_id=args.session_id)
     elif args.command == "export":
         cmd_export()
     elif args.command == "queries":

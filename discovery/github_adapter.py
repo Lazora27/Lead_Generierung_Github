@@ -8,7 +8,7 @@ import urllib.request
 import urllib.parse
 import json
 import logging
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Callable
 
 from core.models_master import (
     FullCreatorProfileBundle,
@@ -42,9 +42,14 @@ class GitHubDiscoveryAdapter:
     REPO_SEARCH_ENDPOINT = "https://api.github.com/search/repositories"
     USER_SEARCH_ENDPOINT = "https://api.github.com/search/users"
 
-    def __init__(self, repo: Optional[MasterLeadRepository] = None):
+    def __init__(
+        self,
+        repo: Optional[MasterLeadRepository] = None,
+        user_profile_fetcher: Optional[Callable[[str], Optional[Dict[str, Any]]]] = None
+    ):
         self.repo = repo or MasterLeadRepository()
         self.scorer = PartnershipIntentScorer()
+        self.user_profile_fetcher = user_profile_fetcher
 
     def search_quant_repositories(self, query: str, limit: int = 10) -> List[Dict[str, Any]]:
         """
@@ -78,9 +83,16 @@ class GitHubDiscoveryAdapter:
         """
         Fetches public GitHub user profile metadata (bio, email, blog, followers)
         to enrich repository owner leads with creator contact details.
+        Uses injected user_profile_fetcher when provided (for offline/test isolation).
         """
         if not login:
             return None
+        if self.user_profile_fetcher is not None:
+            try:
+                return self.user_profile_fetcher(login)
+            except Exception as e:
+                logger.warning(f"Could not fetch GitHub user profile for '{login}': {e}")
+                return None
         url = f"https://api.github.com/users/{urllib.parse.quote(login)}"
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) OmniLeadResearch/1.0",
@@ -105,22 +117,25 @@ class GitHubDiscoveryAdapter:
         Transforms raw GitHub repository item (and optional user profile metadata)
         into FullCreatorProfileBundle.
         """
-        owner = item.get("owner", {})
+        owner = item.get("owner") or {}
         owner_login = owner.get("login")
-        owner_id = str(owner.get("id"))
-        owner_url = owner.get("html_url")
+        raw_owner_id = owner.get("id")
+        if not owner_login or raw_owner_id is None or str(raw_owner_id).strip() == "":
+            return None
+        owner_id = str(raw_owner_id)
+        owner_url = owner.get("html_url") or f"https://github.com/{owner_login}"
         avatar_url = owner.get("avatar_url")
-        repo_name = item.get("name")
+        repo_name = item.get("name") or owner_login
         description = item.get("description") or ""
-        stars = item.get("stargazers_count", 0)
+        stars = int(item.get("stargazers_count") or 0)
         language = item.get("language")
 
         profile = user_data or {}
         user_bio = profile.get("bio") or ""
         user_email = profile.get("email") or ""
-        user_blog = profile.get("blog") or ""
+        user_blog = (profile.get("blog") or "").strip()
         user_name = profile.get("name") or owner_login
-        user_followers = profile.get("followers") or 0
+        user_followers = int(profile.get("followers") or 0)
         reach_metric = max(stars, user_followers)
 
         existing_creator_id = self.repo.find_creator_by_platform_id("GITHUB", owner_id)
@@ -175,16 +190,18 @@ class GitHubDiscoveryAdapter:
                     contact_purpose="PARTNERSHIP"
                 ))
 
-        if user_blog and user_blog.startswith(("http://", "https://")):
-            contacts.append(BusinessContactRecord(
-                creator_id=creator_id,
-                account_id=account_id,
-                contact_type="WEBSITE",
-                contact_value=user_blog.strip(),
-                source_url=owner_url,
-                is_primary=(len(contacts) == 0),
-                contact_purpose="PARTNERSHIP"
-            ))
+        if user_blog:
+            parsed_blog = urllib.parse.urlparse(user_blog)
+            if parsed_blog.scheme in ("http", "https") and bool(parsed_blog.netloc):
+                contacts.append(BusinessContactRecord(
+                    creator_id=creator_id,
+                    account_id=account_id,
+                    contact_type="WEBSITE",
+                    contact_value=user_blog,
+                    source_url=owner_url,
+                    is_primary=(len(contacts) == 0),
+                    contact_purpose="PARTNERSHIP"
+                ))
 
         primary_email = next((c.contact_value for c in contacts if c.contact_type == "EMAIL" and c.is_primary), None)
 

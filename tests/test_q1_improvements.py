@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 from core.intent_scorer import PartnershipIntentScorer
 from core.models import LegalCategory
 from core.models_master import PlatformType
@@ -248,6 +250,203 @@ class TestQ1AdaptersOfflineFixtures(unittest.TestCase):
         # Verify persisted in SQLite
         found = self.repo.find_creator_by_platform_id("MASTODON", "20042")
         self.assertEqual(found, bundle.creator.creator_id)
+
+    def test_mastodon_html_note_and_fields_stripped_in_statement_and_proof(self):
+        adapter = MastodonDiscoveryAdapter(repo=self.repo)
+        fixture = {
+            "id": "20099",
+            "acct": "html_trader@mastodon.social",
+            "username": "html_trader",
+            "display_name": "   ",
+            "bot": False,
+            "followers_count": 1200,
+            "note": "<p>Futures &amp; Orderflow<br/>Open for collaborations &amp; research partnerships.</p>",
+            "fields": [
+                {"name": "Contact", "value": "<a href=\"mailto:collab@htmltrader.io\">collab@htmltrader.io</a>"},
+                {"name": "Docs", "value": "<span>Trading &gt; Backtesting</span>"},
+            ],
+        }
+        bundle = adapter.extract_account_bundle(fixture, persist=False)
+        self.assertIsNotNone(bundle)
+        self.assertIsNone(bundle.creator.first_name)
+        self.assertIsNotNone(bundle.invitation)
+        for text_val in (bundle.invitation.invitation_statement, bundle.invitation.proof_snippet):
+            for tag in ("<p>", "<br", "<a ", "</a>", "<span>", "</span>"):
+                self.assertNotIn(tag, text_val)
+        self.assertIn("Trading > Backtesting", bundle.invitation.proof_snippet)
+        self.assertIn("Futures & Orderflow", bundle.invitation.proof_snippet)
+        self.assertEqual(bundle.contacts[0].contact_value, "collab@htmltrader.io")
+
+    def test_mastodon_edge_cases_minimal_long_bio_and_multiple_emails(self):
+        adapter = MastodonDiscoveryAdapter(repo=self.repo)
+        # Missing id / acct -> None
+        self.assertIsNone(adapter.extract_account_bundle({"acct": "no_id"}, persist=False))
+        self.assertIsNone(adapter.extract_account_bundle({"id": "999"}, persist=False))
+
+        # Empty note, missing fields -> valid minimal bundle
+        minimal = adapter.extract_account_bundle({
+            "id": "20100",
+            "acct": "minimal_user",
+            "note": "",
+            "fields": None,
+        }, persist=False)
+        self.assertIsNotNone(minimal)
+        self.assertEqual(minimal.contacts, [])
+
+        # Very long HTML bio + multiple emails
+        long_filler = " ".join(["quant"] * 120)
+        long_bundle = adapter.extract_account_bundle({
+            "id": "20101",
+            "acct": "long_bio_user",
+            "display_name": "Long Bio Quant",
+            "note": (
+                f"<p>Looking for research and data partnerships. {long_filler} "
+                "General: info@longquant.io | Collabs: partnerships@longquant.io</p>"
+            ),
+            "fields": [],
+        }, persist=False)
+        self.assertIsNotNone(long_bundle)
+        self.assertLessEqual(len(long_bundle.invitation.invitation_statement), 250)
+        self.assertLessEqual(len(long_bundle.invitation.proof_snippet), 300)
+        emails = [c for c in long_bundle.contacts if c.contact_type == "EMAIL"]
+        self.assertEqual(len(emails), 2)
+        self.assertEqual(next(c for c in emails if c.is_primary).contact_value, "partnerships@longquant.io")
+
+    def test_github_edge_cases_missing_owner_and_invalid_blog_urls(self):
+        adapter = GitHubDiscoveryAdapter(repo=self.repo)
+        # Missing / malformed owner -> clean None
+        self.assertIsNone(adapter.extract_repo_creator_bundle({"name": "no-owner"}, persist=False))
+        self.assertIsNone(adapter.extract_repo_creator_bundle({"name": "null-owner", "owner": None}, persist=False))
+        self.assertIsNone(adapter.extract_repo_creator_bundle({"owner": {"login": "onlylogin"}}, persist=False))
+
+        # Invalid blog URLs ignored; empty bio/description handled cleanly
+        for bad_blog in ["not-a-url", "https://", "ftp://files.quant.io", "javascript:alert(1)"]:
+            bundle = adapter.extract_repo_creator_bundle(
+                {
+                    "name": "algo-bot",
+                    "description": None,
+                    "stargazers_count": None,
+                    "owner": {"login": "cleanuser", "id": 12345},
+                },
+                persist=False,
+                user_data={"bio": "", "email": "", "blog": bad_blog, "followers": None},
+            )
+            self.assertIsNotNone(bundle)
+            website_contacts = [c for c in bundle.contacts if c.contact_type == "WEBSITE"]
+            self.assertEqual(website_contacts, [])
+
+    def test_github_injected_user_profile_fetcher_success_and_error(self):
+        # Success path
+        adapter = GitHubDiscoveryAdapter(
+            repo=self.repo,
+            user_profile_fetcher=lambda login: {
+                "name": f"Profile {login}",
+                "bio": "Futures backtesting. Open for collaborations: collab@ghquant.io",
+                "blog": "https://ghquant.io",
+                "followers": 300,
+            },
+        )
+        adapter.search_quant_repositories = lambda query, limit=10: [{
+            "name": "nq-backtest",
+            "description": "NQ futures backtest",
+            "stargazers_count": 40,
+            "html_url": "https://github.com/ghquant/nq-backtest",
+            "owner": {"login": "ghquant", "id": 887766, "html_url": "https://github.com/ghquant"},
+        }]
+        bundles = adapter.discover_quant_creators(query="futures", limit=1, enrich_profiles=True)
+        self.assertEqual(len(bundles), 1)
+        self.assertEqual(bundles[0].creator.canonical_name, "Profile ghquant")
+        self.assertEqual(bundles[0].contacts[0].contact_value, "collab@ghquant.io")
+
+        # Error path (fetcher raises) -> fetch_user_profile returns None, discover still succeeds
+        def failing_fetcher(_login: str):
+            raise RuntimeError("offline simulated error")
+
+        failing_adapter = GitHubDiscoveryAdapter(repo=self.repo, user_profile_fetcher=failing_fetcher)
+        self.assertIsNone(failing_adapter.fetch_user_profile("ghquant"))
+        failing_adapter.search_quant_repositories = adapter.search_quant_repositories
+        fallback_bundles = failing_adapter.discover_quant_creators(query="futures", limit=1, enrich_profiles=True)
+        self.assertEqual(len(fallback_bundles), 1)
+        self.assertEqual(fallback_bundles[0].creator.canonical_name, "ghquant")
+
+    def test_keyword_engine_deduplication_and_unknown_language_fallback(self):
+        engine = KeywordIntelligenceEngine(repo=self.repo)
+        # Inject duplicate terms + unknown language 'xx' via get_keywords override
+        engine.get_keywords = lambda category=None, language=None: [
+            {"keyword_id": 1, "parent_category": "PROP_TRADING", "keyword_term": "FTMO Quant", "language": "xx"},
+            {"keyword_id": 2, "parent_category": "PROP_TRADING", "keyword_term": "FTMO Quant", "language": "xx"},
+        ]
+        queries = engine.generate_search_queries(language="xx", with_intent_modifier=True, limit=10)
+        query_strings = [q["query"] for q in queries]
+        self.assertEqual(len(query_strings), len(set(query_strings)))
+        # Fallback to English default modifiers (PARTNERSHIP_DISCOVERY_MODIFIERS[:3])
+        self.assertIn('"FTMO Quant" "for business inquiries"', query_strings)
+        self.assertIn('"FTMO Quant" "partnerships"', query_strings)
+
+
+@pytest.mark.parametrize(
+    "text,detected_email,creator_niche,expected_category,expect_niche_positive",
+    [
+        # Full green: collab >= 20, email >= 15, niche > 0, total >= 65
+        (
+            "Futures & FTMO trading. Looking for content and research partners. Email proposals to collab@f.io",
+            "collab@f.io",
+            None,
+            LegalCategory.GREEN,
+            True,
+        ),
+        # Niche guard: high collab/email/content/data (total >= 65) WITHOUT trading niche -> YELLOW
+        (
+            "Travel photography blog. Looking for content and research partners. Send proposals to my business email: hi@travel.io",
+            "hi@travel.io",
+            None,
+            LegalCategory.YELLOW,
+            False,
+        ),
+        # Same text WITH explicit creator_niche='trading' -> GREEN
+        (
+            "Market research blog. Looking for content and research partners. Send proposals to my business email: hi@macro.io",
+            "hi@macro.io",
+            "trading",
+            LegalCategory.GREEN,
+            True,
+        ),
+        # High collab + content + data + niche (total 70), but score_email == 0 -> YELLOW
+        (
+            "Futures & FTMO backtesting. Looking for content and research partners for market research.",
+            None,
+            None,
+            LegalCategory.YELLOW,
+            True,
+        ),
+        # Email + niche + data (total >= 35, score_collab == 0) -> YELLOW
+        (
+            "Futures & FTMO quant research. Business inquiries to desk@futures.io",
+            "desk@futures.io",
+            None,
+            LegalCategory.YELLOW,
+            True,
+        ),
+        # Low signal (< 35) -> RED
+        (
+            "Just sharing daily charts.",
+            None,
+            None,
+            LegalCategory.RED,
+            False,
+        ),
+    ],
+)
+def test_intent_scorer_niche_guard_and_threshold_matrix(
+    text, detected_email, creator_niche, expected_category, expect_niche_positive
+):
+    scorer = PartnershipIntentScorer()
+    res = scorer.evaluate(text=text, detected_email=detected_email, creator_niche=creator_niche)
+    assert res.category == expected_category
+    if expect_niche_positive:
+        assert res.breakdown.niche_relevance > 0
+    else:
+        assert res.breakdown.niche_relevance == 0
 
 
 if __name__ == "__main__":

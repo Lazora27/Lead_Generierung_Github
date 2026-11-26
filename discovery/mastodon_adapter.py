@@ -119,7 +119,8 @@ class MastodonDiscoveryAdapter:
         safe_acct = acct.replace("@", "_").replace(".", "_")
         account_id = f"mstdn_{safe_acct}_{native_id}"
 
-        first_name = display_name.split()[0] if display_name else None
+        display_parts = display_name.split()
+        first_name = display_parts[0] if display_parts else None
         creator = CreatorMasterRecord(
             creator_id=creator_id,
             canonical_name=display_name,

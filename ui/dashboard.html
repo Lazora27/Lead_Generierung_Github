@@ -757,15 +757,68 @@ function closeModal() {
     lastFocusedElement = null;
 }
 
-if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-    document.addEventListener('keydown', (event) => {
-        if (event && event.key === 'Escape') {
-            const modal = document.getElementById('auditModal');
-            if (modal && modal.classList && modal.classList.contains('active')) {
-                closeModal();
+const MODAL_FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function getModalFocusableElements(modal) {
+    if (!modal || typeof modal.querySelectorAll !== 'function') return [];
+    return Array.from(modal.querySelectorAll(MODAL_FOCUSABLE_SELECTOR)).filter(el => {
+        if (!el || el.disabled || el.hidden) return false;
+        if (typeof getComputedStyle === 'function' && typeof Element !== 'undefined' && el instanceof Element) {
+            const style = getComputedStyle(el);
+            if (style.display === 'none' || style.visibility === 'hidden') return false;
+        }
+        return true;
+    });
+}
+
+function handleAuditModalKeydown(event) {
+    if (!event) return;
+    const modal = document.getElementById('auditModal');
+    if (!modal || !modal.classList || !modal.classList.contains('active')) return;
+
+    if (event.key === 'Escape') {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        closeModal();
+        return;
+    }
+
+    if (event.key === 'Tab') {
+        const focusables = getModalFocusableElements(modal);
+        if (focusables.length === 0) {
+            if (typeof event.preventDefault === 'function') event.preventDefault();
+            if (typeof modal.focus === 'function') modal.focus();
+            return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = typeof document !== 'undefined' ? document.activeElement : null;
+
+        if (event.shiftKey) {
+            if (active === first || active === modal || !focusables.includes(active)) {
+                if (typeof event.preventDefault === 'function') event.preventDefault();
+                if (typeof last.focus === 'function') last.focus();
+            }
+        } else {
+            if (active === last || !focusables.includes(active)) {
+                if (typeof event.preventDefault === 'function') event.preventDefault();
+                if (typeof first.focus === 'function') first.focus();
             }
         }
-    });
+    }
+}
+
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('keydown', handleAuditModalKeydown);
+    const auditModalEl = typeof document.getElementById === 'function'
+        ? document.getElementById('auditModal')
+        : null;
+    if (auditModalEl && typeof auditModalEl.addEventListener === 'function') {
+        auditModalEl.addEventListener('click', (event) => {
+            if (event && event.target === auditModalEl) {
+                closeModal();
+            }
+        });
+    }
 }
 
 function escapeHtml(str) {

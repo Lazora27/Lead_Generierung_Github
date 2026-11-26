@@ -15,7 +15,6 @@ _PACKAGE_SCOPE_PREFIX_REGEX = re.compile(r'@[A-Za-z0-9._-]+/$')
 
 # Common false positives & library version strings
 FORBIDDEN_PATTERNS = [
-    r'@\d+\.\d+',                     # npm / library version string (e.g. aos@2.3.1, react@18.2.0.dev), allows numeric-label domains like 2024.creator.com
     r'@[\^~]',                        # semver range prefix (e.g. pkg@^1.2.3, pkg@~1.2.3)
     r'\.(png|jpg|jpeg|gif|svg|webp)$',# image / asset file extensions
 ]
@@ -92,6 +91,11 @@ def is_valid_business_email(email: str) -> bool:
 
     labels = domain.split('.')
     if len(labels) < 2 or any(not lbl or lbl.startswith('-') or lbl.endswith('-') for lbl in labels):
+        return False
+
+    # Reject version-like domains where all non-TLD labels are purely numeric (e.g. pkg@2.0.dev, react@18.2.0.dev)
+    # while allowing legitimate single-label numeric domains (info@123.com) or numeric subdomains (collab@2024.creator.com).
+    if len(labels) >= 3 and all(lbl.isdigit() for lbl in labels[:-1]):
         return False
 
     # TLD plausibility: alphabetic or valid punycode, 2..24 chars, not asset/reserved

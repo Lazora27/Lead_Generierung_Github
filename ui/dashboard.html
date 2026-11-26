@@ -762,11 +762,11 @@ const MODAL_FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([di
 function getModalFocusableElements(modal) {
     if (!modal || typeof modal.querySelectorAll !== 'function') return [];
     return Array.from(modal.querySelectorAll(MODAL_FOCUSABLE_SELECTOR)).filter(el => {
-        if (!el || el.disabled || el.hidden) return false;
-        if (typeof el.closest === 'function' && el.closest('[hidden]')) return false;
+        if (!el || el.disabled || el.hidden || el.inert) return false;
+        if (typeof el.closest === 'function' && (el.closest('[hidden]') || el.closest('[inert]'))) return false;
         let cur = el;
         while (cur && cur !== modal) {
-            if (cur.hidden) return false;
+            if (cur.hidden || cur.inert) return false;
             if (typeof getComputedStyle === 'function' && typeof Element !== 'undefined' && cur instanceof Element) {
                 const style = getComputedStyle(cur);
                 if (style.display === 'none' || style.visibility === 'hidden') return false;

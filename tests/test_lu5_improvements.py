@@ -6,7 +6,11 @@ Offline regression and edge-case tests for LU5 improvements:
 """
 import logging
 
+import pytest
+
+from database.storage_master import MasterLeadRepository
 from discovery.pagination import paginate_search_results
+from pipeline.universal_discovery_engine import UniversalDiscoveryEngine
 
 
 def test_paginate_search_results_item_key_none_and_missing_keys():
@@ -153,3 +157,125 @@ def test_paginate_search_results_page_based_vs_offset_caps():
     )
     assert [item["id"] for item in res_offset] == [0, 1, 2, 3, 4]
     assert offset_calls == [(1, 0, 2), (2, 2, 2), (3, 4, 1)]
+
+
+def test_paginate_search_results_rate_limited_suppresses_on_truncated(caplog):
+    events = []
+
+    def fetch_rate_limited_on_last_page(page: int, _offset: int, page_size: int):
+        if page < 3:
+            return [{"id": f"{page}_{i}"} for i in range(page_size)], False
+        # Rate limit hit on the max_pages-th page before reaching limit
+        return None, True
+
+    with caplog.at_level(logging.WARNING, logger="DiscoveryPagination"):
+        caplog.clear()
+        items = paginate_search_results(
+            limit=10,
+            max_page_size=2,
+            max_pages=3,
+            fetch_page=fetch_rate_limited_on_last_page,
+            item_key=lambda item: item["id"],
+            page_based=True,
+            on_truncated=lambda mp, lim, col: events.append((mp, lim, col)),
+        )
+
+    assert len(items) == 4
+    assert events == []
+    assert not any("reached max_pages" in rec.message for rec in caplog.records)
+
+
+def test_paginate_search_results_invalid_fetch_page_return_values():
+    events = []
+
+    # Non-list items (e.g. None or dict) stop pagination cleanly without triggering on_truncated
+    items_none = paginate_search_results(
+        limit=10,
+        max_page_size=2,
+        max_pages=2,
+        fetch_page=lambda _p, _o, _s: (None, False),
+        on_truncated=lambda mp, lim, col: events.append((mp, lim, col)),
+    )
+    assert items_none == []
+    assert events == []
+
+    items_dict = paginate_search_results(
+        limit=10,
+        max_page_size=2,
+        max_pages=2,
+        fetch_page=lambda _p, _o, _s: ({"unexpected": "dict"}, False),  # type: ignore[arg-type]
+        on_truncated=lambda mp, lim, col: events.append((mp, lim, col)),
+    )
+    assert items_dict == []
+    assert events == []
+
+    # Non-tuple return (e.g. None instead of (items, rate_limited)) fails fast with TypeError
+    with pytest.raises(TypeError):
+        paginate_search_results(
+            limit=5,
+            max_page_size=2,
+            max_pages=2,
+            fetch_page=lambda _p, _o, _s: None,  # type: ignore[return-value,arg-type]
+        )
+
+
+def test_universal_discovery_engine_records_pagination_truncation_telemetry(tmp_path, monkeypatch):
+    repo = MasterLeadRepository(db_path=tmp_path / "lu5_telemetry.db")
+    engine = UniversalDiscoveryEngine(repo=repo)
+
+    # Force GitHub pagination to truncate at max_pages=2 before reaching limit=5
+    monkeypatch.setattr(engine.github_adapter, "MAX_PER_PAGE", 2)
+    monkeypatch.setattr(engine.github_adapter, "MAX_SEARCH_PAGES", 2)
+    engine.github_adapter.user_profile_fetcher = lambda _login: None
+
+    def fake_github_http(url: str, _headers: dict):
+        # Return 2 distinct repos per page so max_pages=2 collects 4 < limit=5
+        page = 1 if "page=1" in url else 2
+        return {
+            "items": [
+                {
+                    "id": page * 10 + i,
+                    "name": f"repo-{page}-{i}",
+                    "full_name": f"quantuser{page}{i}/repo-{page}-{i}",
+                    "description": "Quantitative trading backtesting. Contact: collab@quant.dev",
+                    "stargazers_count": 50,
+                    "html_url": f"https://github.com/quantuser{page}{i}/repo-{page}-{i}",
+                    "owner": {
+                        "login": f"quantuser{page}{i}",
+                        "id": page * 100 + i,
+                        "html_url": f"https://github.com/quantuser{page}{i}",
+                    },
+                }
+                for i in range(2)
+            ]
+        }, False
+
+    engine.github_adapter.http_fetcher = fake_github_http
+
+    res = engine.run_multi_platform_query(
+        query="quant",
+        platforms=["GITHUB"],
+        limit_per_platform=5,
+        session_id="lu5_trunc_test",
+    )
+
+    assert res["raw_results_discovered"] == 4
+    assert res["telemetry"]["pagination_truncated"] is True
+    assert res["telemetry"]["truncated_platforms"] == [
+        {
+            "platform": "GITHUB",
+            "max_pages": 2,
+            "limit": 5,
+            "collected": 4,
+        }
+    ]
+
+    # When limit is satisfied within max_pages, truncation telemetry remains False / empty
+    res_ok = engine.run_multi_platform_query(
+        query="quant",
+        platforms=["GITHUB"],
+        limit_per_platform=4,
+        session_id="lu5_ok_test",
+    )
+    assert res_ok["telemetry"]["pagination_truncated"] is False
+    assert res_ok["telemetry"]["truncated_platforms"] == []

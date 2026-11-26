@@ -63,6 +63,17 @@ class UniversalDiscoveryEngine:
         new_creators_total = 0
         contacts_total = 0
         invitations_total = 0
+        truncated_platforms: List[Dict[str, Any]] = []
+
+        def _make_truncation_callback(platform_name: str):
+            def _on_truncated(max_pages: int, lim: int, collected_count: int) -> None:
+                truncated_platforms.append({
+                    "platform": platform_name,
+                    "max_pages": max_pages,
+                    "limit": lim,
+                    "collected": collected_count,
+                })
+            return _on_truncated
 
         # 1. YouTube Discovery
         if "YOUTUBE" in target_platforms:
@@ -178,7 +189,11 @@ class UniversalDiscoveryEngine:
             try:
                 job_id = f"{job_base_id}_gh"
                 self.repo.create_job(job_id, "GitHub", query)
-                items = self.github_adapter.search_quant_repositories(query, limit=limit_per_platform)
+                items = self.github_adapter.search_quant_repositories(
+                    query,
+                    limit=limit_per_platform,
+                    on_truncated=_make_truncation_callback("GITHUB"),
+                )
                 raw_results_total += len(items)
                 new_gh = 0
 
@@ -203,7 +218,11 @@ class UniversalDiscoveryEngine:
             try:
                 job_id = f"{job_base_id}_mstdn"
                 self.repo.create_job(job_id, "Mastodon", query)
-                accounts = self.mastodon_adapter.search_accounts(query, limit=limit_per_platform)
+                accounts = self.mastodon_adapter.search_accounts(
+                    query,
+                    limit=limit_per_platform,
+                    on_truncated=_make_truncation_callback("MASTODON"),
+                )
                 raw_results_total += len(accounts)
                 new_mstdn = 0
 
@@ -239,7 +258,9 @@ class UniversalDiscoveryEngine:
             "partnership_invitations_found": invitations_total,
             "telemetry": {
                 "unique_creators_per_minute": creators_per_min,
-                "business_contacts_per_hour": contacts_per_hour
+                "business_contacts_per_hour": contacts_per_hour,
+                "pagination_truncated": len(truncated_platforms) > 0,
+                "truncated_platforms": truncated_platforms,
             }
         }
 

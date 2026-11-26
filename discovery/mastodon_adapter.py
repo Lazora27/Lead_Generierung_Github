@@ -112,7 +112,12 @@ class MastodonDiscoveryAdapter:
             logger.error(f"Error querying Mastodon search: {e}")
             return None, False
 
-    def search_accounts(self, query: str, limit: int = 15) -> List[Dict[str, Any]]:
+    def search_accounts(
+        self,
+        query: str,
+        limit: int = 15,
+        on_truncated: Optional[Callable[[int, int, int], None]] = None,
+    ) -> List[Dict[str, Any]]:
         """
         Queries Mastodon public v2 search endpoint for matching creator accounts,
         paginating via `offset` when limit > 40 and stopping cleanly on rate limits.
@@ -146,6 +151,7 @@ class MastodonDiscoveryAdapter:
             max_pages=self.MAX_SEARCH_PAGES,
             fetch_page=fetch_page,
             item_key=lambda acc: str(acc["id"]) if acc.get("id") is not None else None,
+            on_truncated=on_truncated,
         )
 
     @staticmethod

@@ -138,7 +138,12 @@ class GitHubDiscoveryAdapter:
                 return f"repo:{login}/{repo_name}"
         return None
 
-    def search_quant_repositories(self, query: str, limit: int = 10) -> List[Dict[str, Any]]:
+    def search_quant_repositories(
+        self,
+        query: str,
+        limit: int = 10,
+        on_truncated: Optional[Callable[[int, int, int], None]] = None,
+    ) -> List[Dict[str, Any]]:
         """
         Searches GitHub for top trading and backtesting repositories,
         paginating up to `limit` and stopping immediately on rate limits.
@@ -174,6 +179,7 @@ class GitHubDiscoveryAdapter:
             fetch_page=fetch_page,
             item_key=self._repo_item_key,
             page_based=True,
+            on_truncated=on_truncated,
         )
 
     def fetch_user_profile(self, login: str) -> Optional[Dict[str, Any]]:

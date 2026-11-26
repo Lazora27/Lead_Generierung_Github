@@ -12,27 +12,32 @@ def paginate_search_results(
     max_pages: int,
     fetch_page: Callable[[int, int, int], Tuple[Optional[List[Any]], bool]],
     item_key: Optional[Callable[[Dict[str, Any]], Optional[str]]] = None,
+    page_based: bool = False,
 ) -> List[Dict[str, Any]]:
     """
     Collects up to `limit` unique dict items across paginated API calls.
 
     Stops early on rate limits, empty/malformed responses, partial pages,
     zero-progress pages (all items invalid or already seen), or `max_pages`.
+    When `page_based` is True, `page_size` stays constant across requests
+    (capped at `min(max_page_size, limit)`) so page-indexed APIs do not
+    shift their `(page - 1) * page_size` window on the final page.
     """
+    if limit <= 0:
+        return []
     if max_page_size <= 0:
         raise ValueError("max_page_size must be positive")
     if max_pages <= 0:
         raise ValueError("max_pages must be positive")
-    if limit <= 0:
-        return []
 
     collected: List[Dict[str, Any]] = []
     seen_keys = set()
     offset = 0
     pages_fetched = 0
+    fixed_page_size = min(max_page_size, limit)
 
     while len(collected) < limit and pages_fetched < max_pages:
-        page_size = min(max_page_size, limit - len(collected))
+        page_size = fixed_page_size if page_based else min(max_page_size, limit - len(collected))
         page_num = pages_fetched + 1
         items, rate_limited = fetch_page(page_num, offset, page_size)
         pages_fetched += 1

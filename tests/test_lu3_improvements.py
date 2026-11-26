@@ -40,6 +40,12 @@ def test_paginate_search_results_validation_and_caps():
         max_pages=5,
         fetch_page=lambda _p, _o, _s: ([{"id": 1}], False),
     ) == []
+    assert paginate_search_results(
+        limit=0,
+        max_page_size=0,
+        max_pages=0,
+        fetch_page=lambda _p, _o, _s: ([{"id": 1}], False),
+    ) == []
 
     # Stops on page containing only non-dict items (zero progress)
     calls = []
@@ -221,3 +227,58 @@ def test_normalized_statement_plain_multiline_and_long_empty_across_adapters(tmp
         assert "  " not in bundle.invitation.invitation_statement
         assert len(bundle.invitation.invitation_statement) <= 250
         assert len(bundle.invitation.proof_snippet) <= 300
+
+
+def test_github_pagination_constant_per_page_across_non_multiple_limit(tmp_path: Path):
+    from urllib.parse import parse_qs, urlparse
+
+    repo = MasterLeadRepository(db_path=tmp_path / "gh_non_multiple.db")
+    dataset = [
+        {"id": i, "name": f"repo_{i}", "owner": {"login": f"dev_{i}", "id": 1000 + i}}
+        for i in range(160)
+    ]
+    per_pages_seen = []
+
+    def fake_http_get(url: str, _headers: dict):
+        qs = parse_qs(urlparse(url).query)
+        page = int(qs["page"][0])
+        per_page = int(qs["per_page"][0])
+        per_pages_seen.append(per_page)
+        start = (page - 1) * per_page
+        return {"items": dataset[start : start + per_page]}
+
+    adapter = GitHubDiscoveryAdapter(repo=repo, http_get=fake_http_get)
+    items = adapter.search_quant_repositories("quant", limit=150)
+
+    assert len(items) == 150
+    assert [it["id"] for it in items] == list(range(150))
+    assert per_pages_seen == [100, 100]
+
+
+def test_github_dedup_by_full_name_without_id(tmp_path: Path):
+    repo = MasterLeadRepository(db_path=tmp_path / "gh_fullname_dedup.db")
+
+    def fake_http_get(_url: str, _headers: dict):
+        return {
+            "items": [
+                {"full_name": "QuantDev/AlphaBot", "name": "AlphaBot", "owner": {"login": "QuantDev", "id": 1}},
+                {"full_name": " quantdev/alphabot ", "name": "AlphaBot", "owner": {"login": "QuantDev", "id": 1}},
+                {"full_name": "QuantDev/BetaBot", "name": "BetaBot", "owner": {"login": "QuantDev", "id": 1}},
+            ]
+        }
+
+    adapter = GitHubDiscoveryAdapter(repo=repo, http_get=fake_http_get)
+    items = adapter.search_quant_repositories("quant", limit=10)
+
+    assert [it["name"] for it in items] == ["AlphaBot", "BetaBot"]
+
+
+def test_text_analyzer_strip_html_true_on_plain_multiline_text():
+    plain_text = "Quant   research.\r\n\tOpen\n\nfor   collaborations:   team@quant.io   "
+    stmt, proof = TextAnalyzer.extract_normalized_statement_and_proof(plain_text, strip_html=True)
+    assert "\n" not in stmt and "\r" not in stmt and "\t" not in stmt
+    assert "  " not in stmt
+    assert "Open for collaborations:" in stmt
+    assert "\n" not in proof and "\r" not in proof and "\t" not in proof
+    assert "  " not in proof
+    assert "team@quant.io" in proof

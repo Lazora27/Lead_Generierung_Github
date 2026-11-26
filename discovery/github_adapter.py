@@ -173,6 +173,7 @@ class GitHubDiscoveryAdapter:
             max_pages=self.MAX_SEARCH_PAGES,
             fetch_page=fetch_page,
             item_key=self._repo_item_key,
+            page_based=True,
         )
 
     def fetch_user_profile(self, login: str) -> Optional[Dict[str, Any]]:

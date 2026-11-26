@@ -109,6 +109,17 @@
         }
         .btn-filter:hover { background: var(--surface-hover); color: var(--text-main); }
         .btn-filter.active { background: var(--accent); color: white; border-color: var(--accent); }
+        .session-select {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            color: var(--text-main);
+            padding: 8px 12px;
+            border-radius: 8px;
+            font-size: 13px;
+            outline: none;
+            cursor: pointer;
+        }
+        .session-select:focus { border-color: var(--accent); }
 
         .table-wrap {
             background: var(--surface);
@@ -206,7 +217,10 @@
             <h1>🛡️ Partnership Intent & Compliance Engine</h1>
             <p>Rechtssichere B2B-Kooperationsakquise nach § 7 Abs. 2 Nr. 2 UWG · 100-Punkte Audit-Modell</p>
         </div>
-        <div>
+        <div style="display:flex; gap:10px; align-items:center;">
+            <select id="telemetrySessionSelect" class="session-select" aria-label="Discovery Session" onchange="onTelemetrySessionChange()">
+                <option value="">Aktuellste Session</option>
+            </select>
             <button class="btn-filter active" onclick="loadSampleData()">🔄 Daten aktualisieren</button>
         </div>
     </header>
@@ -283,12 +297,57 @@
 let leadsData = [];
 let currentCategory = 'ALL';
 
+async function loadTelemetrySessions() {
+    const select = document.getElementById('telemetrySessionSelect');
+    if (!select) return;
+    try {
+        const res = await fetch('/api/telemetry/sessions');
+        if (!res.ok) return;
+        const data = await res.json();
+        const sessions = Array.isArray(data && data.sessions) ? data.sessions : [];
+        const previousValue = select.value || '';
+        select.innerHTML = '';
+        const defaultOpt = document.createElement('option');
+        defaultOpt.value = '';
+        defaultOpt.textContent = 'Aktuellste Session';
+        select.appendChild(defaultOpt);
+        for (const sid of sessions) {
+            if (typeof sid !== 'string' || !sid) continue;
+            const opt = document.createElement('option');
+            opt.value = sid;
+            opt.textContent = sid;
+            select.appendChild(opt);
+        }
+        select.value = sessions.includes(previousValue) ? previousValue : '';
+    } catch(e) {}
+}
+
+async function onTelemetrySessionChange() {
+    await loadDiscoveryTelemetry();
+}
+
 async function loadDiscoveryTelemetry() {
     const banner = document.getElementById('truncationBanner');
     if (!banner) return;
+    const select = document.getElementById('telemetrySessionSelect');
+    const effectiveSessionId = select ? select.value : '';
     try {
-        const res = await fetch('../data/discovery_telemetry.json');
-        if (!res.ok) return;
+        let res = null;
+        const apiUrl = effectiveSessionId
+            ? `/api/telemetry?session_id=${encodeURIComponent(effectiveSessionId)}`
+            : '/api/telemetry';
+        try {
+            res = await fetch(apiUrl);
+        } catch(e) {
+            res = null;
+        }
+        if ((!res || !res.ok) && !effectiveSessionId) {
+            res = await fetch('../data/discovery_telemetry.json');
+        }
+        if (!res || !res.ok) {
+            banner.style.display = 'none';
+            return;
+        }
         const telemetry = await res.json();
         if (telemetry && telemetry.pagination_truncated) {
             const rawEntries = Array.isArray(telemetry.truncated_platforms) ? telemetry.truncated_platforms : [];
@@ -305,11 +364,13 @@ async function loadDiscoveryTelemetry() {
             banner.style.display = 'block';
         } else {
             banner.style.display = 'none';
+            banner.textContent = '';
         }
     } catch(e) {}
 }
 
 async function loadSampleData() {
+    loadTelemetrySessions();
     loadDiscoveryTelemetry();
     try {
         const res = await fetch('../data/leads.json');

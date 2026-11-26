@@ -95,9 +95,24 @@ def test_list_discovery_telemetry_sessions_deduplicates_and_escapes(tmp_path):
         state_json=json.dumps({"session_id": "sess_fake"}),
     )
 
+    with repo._get_connection() as conn:
+        conn.execute(
+            "UPDATE checkpoints SET updated_at = ? WHERE platform = ?",
+            ("2026-11-26 10:00:00", f"{repo.TELEMETRY_CHECKPOINT_PLATFORM}:sess_dup"),
+        )
+        conn.execute(
+            "UPDATE checkpoints SET updated_at = ? WHERE platform = ?",
+            ("2026-11-26 12:00:00", f"{repo.TELEMETRY_CHECKPOINT_PLATFORM}:sess_dup:extra"),
+        )
+        conn.execute(
+            "UPDATE checkpoints SET updated_at = ? WHERE platform = ?",
+            ("2026-11-26 11:00:00", f"{repo.TELEMETRY_CHECKPOINT_PLATFORM}:sess_other"),
+        )
+
     sessions = repo.list_discovery_telemetry_sessions()
     assert sessions.count("sess_dup") == 1
     assert set(sessions) == {"sess_dup", "sess_other"}
+    assert sessions == ["sess_dup", "sess_other"]
     assert "sess_fake" not in sessions
 
 

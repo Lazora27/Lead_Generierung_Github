@@ -2,11 +2,13 @@
 Command Line Interface for the Partnership Intent & Compliance Engine.
 """
 import argparse
+import json
 import sys
 import webbrowser
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from typing import Any, Dict, Optional
+from urllib.parse import parse_qs, urlparse
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
@@ -376,15 +378,55 @@ def cmd_queries():
         console.print(f"[dim]{i:2d}.[/] {q}")
 
 
-def cmd_serve(port: int = 8088):
-    cmd_export()
-    ui_dir = Path(__file__).parent / "ui"
-    
+def create_dashboard_handler(ui_dir: Path, repo: Optional[MasterLeadRepository] = None):
+    """Creates an HTTP request handler serving the dashboard UI and local telemetry API."""
+    telemetry_repo = repo or MasterLeadRepository()
+
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=str(ui_dir), **kwargs)
 
-    server = HTTPServer(("127.0.0.1", port), Handler)
+        def _send_json(self, status: int, payload: Dict[str, Any]):
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            parsed = urlparse(self.path)
+            if parsed.path == "/api/telemetry/sessions":
+                sessions = telemetry_repo.list_discovery_telemetry_sessions()
+                self._send_json(200, {"sessions": sessions})
+                return
+
+            if parsed.path == "/api/telemetry":
+                query = parse_qs(parsed.query)
+                raw_session_id = query.get("session_id", [None])[0]
+                session_id = raw_session_id.strip() if raw_session_id else None
+                telemetry = telemetry_repo.get_latest_discovery_telemetry(session_id=session_id)
+                if telemetry is None:
+                    if session_id:
+                        self._send_json(404, {"error": "Session not found", "session_id": session_id})
+                    else:
+                        self._send_json(200, {"pagination_truncated": False, "truncated_platforms": []})
+                    return
+                self._send_json(200, telemetry)
+                return
+
+            super().do_GET()
+
+    return Handler
+
+
+def cmd_serve(port: int = 8088):
+    cmd_export()
+    ui_dir = Path(__file__).parent / "ui"
+    handler_cls = create_dashboard_handler(ui_dir)
+
+    server = HTTPServer(("127.0.0.1", port), handler_cls)
     url = f"http://127.0.0.1:{port}/dashboard.html"
     console.print(f"[bold green]🚀 Dashboard gestartet auf {url}[/]")
     console.print("[dim]Drücke Strg+C zum Beenden.[/]")

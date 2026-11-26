@@ -71,10 +71,11 @@ class PartnershipIntentScorer:
         if is_job_seeker and not any(k in text_lower for k in ["partnership", "collaboration", "kooperation"]):
             matched_phrases.append("Open for work")
             rejection_reasons.append("Profil signalisiert Arbeitssuche (Open for work), keine geschäftliche Partnerschaftseinladung.")
+            # Job-seeker profiles receive 0 across all partnership criteria so the audit breakdown stays accurate.
             return ScoringResult(
-                score=5,
+                score=0,
                 category=LegalCategory.RED,
-                breakdown=IntentScoreBreakdown(niche_relevance=5),
+                breakdown=IntentScoreBreakdown(),
                 matched_phrases=matched_phrases,
                 rejection_reasons=rejection_reasons,
                 legal_justification="ABGELEHNT: 'Open for work' bezieht sich auf Arbeitssuche. Eine B2B-Kooperationsanfrage wäre abmahnfähig."
@@ -200,12 +201,17 @@ class PartnershipIntentScorer:
         )
         total_score = breakdown.total
 
-        # 3. CATEGORIZATION & LEGAL JUSTIFICATION
+        # Apply legal/quality caps before threshold classification so category always matches total_score (OBJ-2).
+        if score_collab < 10 and score_email < 15:
+            total_score = min(total_score, max(0, self.thresholds.yellow_min_score - 1))
+        elif score_niche == 0 or score_collab < 20 or score_email < 15:
+            total_score = min(total_score, max(0, self.thresholds.green_min_score - 1))
+
+        # 3. CATEGORIZATION & LEGAL JUSTIFICATION (strictly threshold-based on total_score)
         category = LegalCategory.RED
         outreach_angle = None
-        
-        # Must have at least some explicit collaboration invitation AND niche relevance to qualify for GREEN
-        if total_score >= self.thresholds.green_min_score and score_collab >= 20 and score_email >= 15 and score_niche > 0:
+
+        if total_score >= self.thresholds.green_min_score:
             category = LegalCategory.GREEN
             legal_justification = (
                 f"🟢 FREIGEGEBEN (Score: {total_score}/100): Der Creator lädt öffentlich und konkret zur Zusendung von "
@@ -213,11 +219,11 @@ class PartnershipIntentScorer:
                 f"ist gem. § 7 Abs. 2 Nr. 2 UWG als mutmaßlich erwünscht begründbar."
             )
             outreach_angle = "Direkte Beantwortung der Einladung mit konkreten, kostenfreien Content-/Research-Daten."
-        elif total_score >= self.thresholds.yellow_min_score and (score_collab >= 10 or score_email >= 15):
+        elif total_score >= self.thresholds.yellow_min_score:
             category = LegalCategory.YELLOW
-            if total_score >= self.thresholds.green_min_score and score_niche == 0:
+            if score_niche == 0:
                 legal_justification = (
-                    f"🟡 MANUELLE PRÜFUNG (Score: {total_score}/100): Hoher Kooperations-Intent erkannt, "
+                    f"🟡 MANUELLE PRÜFUNG (Score: {total_score}/100): Kooperations-Intent erkannt, "
                     f"jedoch kein eindeutiger Finanz-/Trading-Nischenbezug. Vor Kontaktaufnahme thematischen Fit prüfen."
                 )
             else:

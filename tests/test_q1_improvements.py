@@ -59,6 +59,8 @@ class TestQ1IntentAndKeywords(unittest.TestCase):
 
         job_seeker = self.scorer.evaluate("Quant Python dev. Available for hire, job inquiries: dev@quant.io")
         self.assertEqual(job_seeker.category, LegalCategory.RED)
+        self.assertEqual(job_seeker.score, 0)
+        self.assertEqual(job_seeker.breakdown.niche_relevance, 0)
         self.assertIn("Open for work", job_seeker.matched_phrases)
 
     def test_off_topic_niche_guard_prevents_green(self):
@@ -443,6 +445,12 @@ def test_intent_scorer_niche_guard_and_threshold_matrix(
     scorer = PartnershipIntentScorer()
     res = scorer.evaluate(text=text, detected_email=detected_email, creator_niche=creator_niche)
     assert res.category == expected_category
+    if expected_category == LegalCategory.GREEN:
+        assert res.score >= 65
+    elif expected_category == LegalCategory.YELLOW:
+        assert 35 <= res.score < 65
+    else:
+        assert res.score < 35
     if expect_niche_positive:
         assert res.breakdown.niche_relevance > 0
     else:

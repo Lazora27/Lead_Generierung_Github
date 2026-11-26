@@ -2,7 +2,10 @@
 Shared pagination helper for discovery adapters.
 Provides max-page capping, item deduplication, and no-progress loop protection.
 """
+import logging
 from typing import Any, Callable, Dict, List, Optional, Tuple
+
+logger = logging.getLogger("DiscoveryPagination")
 
 
 def paginate_search_results(
@@ -34,7 +37,9 @@ def paginate_search_results(
     seen_keys = set()
     offset = 0
     pages_fetched = 0
-    fixed_page_size = min(max_page_size, limit)
+    stopped_early = False
+    if page_based:
+        fixed_page_size = min(max_page_size, limit)
 
     while len(collected) < limit and pages_fetched < max_pages:
         page_size = fixed_page_size if page_based else min(max_page_size, limit - len(collected))
@@ -43,6 +48,7 @@ def paginate_search_results(
         pages_fetched += 1
 
         if rate_limited or not isinstance(items, list) or not items:
+            stopped_early = True
             break
 
         new_count = 0
@@ -59,7 +65,16 @@ def paginate_search_results(
             new_count += 1
 
         if new_count == 0 or len(items) < page_size:
+            stopped_early = True
             break
         offset += len(items)
+
+    if not stopped_early and len(collected) < limit and pages_fetched >= max_pages:
+        logger.warning(
+            "Pagination reached max_pages=%d before fulfilling limit=%d (collected=%d).",
+            max_pages,
+            limit,
+            len(collected),
+        )
 
     return collected[:limit]

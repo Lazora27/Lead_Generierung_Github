@@ -15,6 +15,7 @@ from discovery.substack_adapter import SubstackDiscoveryAdapter
 from discovery.podcast_adapter import PodcastDiscoveryAdapter
 from discovery.bluesky_adapter import BlueskyDiscoveryAdapter
 from discovery.github_adapter import GitHubDiscoveryAdapter
+from discovery.mastodon_adapter import MastodonDiscoveryAdapter
 from discovery.recursive_discovery import RecursiveDiscoveryEngine
 from intelligence.brand_intelligence import PropFirmBrandIntelligence
 from intelligence.keyword_engine import KeywordIntelligenceEngine
@@ -37,6 +38,7 @@ class UniversalDiscoveryEngine:
         self.podcast_adapter = PodcastDiscoveryAdapter(repo=self.repo)
         self.bluesky_adapter = BlueskyDiscoveryAdapter(repo=self.repo)
         self.github_adapter = GitHubDiscoveryAdapter(repo=self.repo)
+        self.mastodon_adapter = MastodonDiscoveryAdapter(repo=self.repo)
         self.recursive_engine = RecursiveDiscoveryEngine(repo=self.repo)
         self.keyword_engine = KeywordIntelligenceEngine(repo=self.repo)
         self.brand_engine = PropFirmBrandIntelligence(repo=self.repo)
@@ -195,6 +197,31 @@ class UniversalDiscoveryEngine:
             except Exception as e:
                 logger.error(f"Error in GitHub discovery for '{query}': {e}")
                 self.repo.log_dead_letter("GitHub", query, str(e))
+
+        # 6. Mastodon / Fediverse
+        if "MASTODON" in target_platforms:
+            try:
+                job_id = f"{job_base_id}_mstdn"
+                self.repo.create_job(job_id, "Mastodon", query)
+                accounts = self.mastodon_adapter.search_accounts(query, limit=limit_per_platform)
+                raw_results_total += len(accounts)
+                new_mstdn = 0
+
+                for acc in accounts:
+                    b = self.mastodon_adapter.extract_account_bundle(acc, persist=True)
+                    if b:
+                        discovered_bundles.append(b)
+                        new_mstdn += 1
+                        new_creators_total += 1
+                        if len(b.contacts) > 0:
+                            contacts_total += len(b.contacts)
+                        if b.invitation and b.invitation.partnership_intent_score >= 35:
+                            invitations_total += 1
+
+                self.repo.update_job(job_id, "COMPLETED", len(accounts), new_mstdn)
+            except Exception as e:
+                logger.error(f"Error in Mastodon discovery for '{query}': {e}")
+                self.repo.log_dead_letter("Mastodon", query, str(e))
 
         duration_sec = max(round(time.time() - start_time, 2), 0.1)
 

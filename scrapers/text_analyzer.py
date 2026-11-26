@@ -15,12 +15,12 @@ class TextAnalyzer:
     """
 
     STATEMENT_PATTERNS = [
-        r'([^\n]*?(?:brand partnerships?|partnership proposals?|research and data partnerships?|content partnerships?|accepting content submissions?)[^\n]*?(?:\.|\n|$))',
-        r'([^\n]*?(?:open for collaborations?|looking for partnerships?|open to partnerships?|seeking business partners?)[^\n]*?(?:\.|\n|$))',
-        r'([^\n]*?(?:collaboration inquiries?|partnership inquiries?|business proposals welcome|open for business)[^\n]*?(?:\.|\n|$))',
-        r'([^\n]*?(?:for collaboration inquiries, please email me|send me useful trading resources)[^\n]*?(?:\.|\n|$))',
-        r'([^\n]*?(?:business inquiries welcome|open for sponsorships?|open for work)[^\n]*?(?:\.|\n|$))',
-        r'([^\n]*?(?:business email|contact me|impressum)[^\n]*?(?:\.|\n|$))',
+        r'([^\n.]*?(?:brand partnerships?|partnership proposals?|research (?:and|&) data partnerships?|content (?:and|&) research partners(?:hips)?|content partnerships?|accepting content submissions?)[^\n.]*(?:\.|\n|$))',
+        r'([^\n.]*?(?:open for collaborations?|looking for (?:content |research )?partners(?:hips)?|open to partnerships?|seeking business partners?|offen für kooperationen|kooperationsanfragen|content[- ]partnerschaften?)[^\n.]*(?:\.|\n|$))',
+        r'([^\n.]*?(?:collaboration inquiries?|partnership inquiries?|business proposals welcome|open for business)[^\n.]*(?:\.|\n|$))',
+        r'([^\n.]*?(?:for collaboration inquiries, please email me|send me useful trading resources)[^\n.]*(?:\.|\n|$))',
+        r'([^\n.]*?(?:business inquiries welcome|open for sponsorships?|open for work)[^\n.]*(?:\.|\n|$))',
+        r'([^\n.]*?(?:business email|contact me|impressum)[^\n.]*(?:\.|\n|$))',
     ]
 
     @classmethod

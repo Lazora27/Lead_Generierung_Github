@@ -27,6 +27,7 @@ from core.models_master import (
 from database.storage_master import MasterLeadRepository
 from core.intent_scorer import PartnershipIntentScorer
 from core.email_extractor import extract_clean_emails, clean_email
+from scrapers.text_analyzer import TextAnalyzer
 from intelligence.topic_classifier import TopicClassifier
 
 logger = logging.getLogger("BlueskyAdapter")
@@ -113,7 +114,7 @@ class BlueskyDiscoveryAdapter:
         # 4. Contacts & Email Extraction
         contacts = []
         raw_emails = extract_clean_emails(description)
-        for e in raw_emails:
+        for idx, e in enumerate(raw_emails):
             ce = clean_email(e)
             if ce:
                 contacts.append(BusinessContactRecord(
@@ -122,22 +123,25 @@ class BlueskyDiscoveryAdapter:
                     contact_type="EMAIL",
                     contact_value=ce,
                     source_url=canonical_url,
-                    is_primary=True,
+                    is_primary=(idx == 0),
                     email_syntax_valid=True,
                     verification_status="SYNTAX_VALIDATED",
                     contact_purpose="PARTNERSHIP"
                 ))
 
+        primary_email = next((c.contact_value for c in contacts if c.is_primary), None)
+
         # 5. Partnership Intent Scoring
-        intent_res = self.scorer.score_text(description)
+        intent_res = self.scorer.score_text(description, detected_email=primary_email)
+        statement, proof_snippet = TextAnalyzer.extract_statement_and_proof(description)
         invitation = None
         if intent_res["intent_score"] > 0:
             invitation = PartnershipInvitationRecord(
                 creator_id=creator_id,
                 account_id=account_id,
                 partnership_intent_detected=True,
-                invitation_statement=description[:250],
-                proof_snippet=description[:150],
+                invitation_statement=statement[:250],
+                proof_snippet=proof_snippet[:300],
                 source_url=canonical_url,
                 partnership_type="Research & Content Collaboration",
                 partnership_intent_score=intent_res["intent_score"],

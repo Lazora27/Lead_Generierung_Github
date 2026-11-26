@@ -27,7 +27,8 @@ from core.models_master import (
 )
 from database.storage_master import MasterLeadRepository
 from core.intent_scorer import PartnershipIntentScorer
-from scrapers.text_analyzer import extract_emails, clean_email
+from scrapers.text_analyzer import extract_emails, clean_email, TextAnalyzer
+from intelligence.topic_classifier import TopicClassifier
 
 logger = logging.getLogger("TelegramAdapter")
 
@@ -155,7 +156,7 @@ class TelegramDiscoveryAdapter:
         # 4. Contacts (Emails & Telegram DM handle)
         contacts = []
         raw_emails = extract_emails(description)
-        for e in raw_emails:
+        for idx, e in enumerate(raw_emails):
             ce = clean_email(e)
             if ce:
                 contacts.append(BusinessContactRecord(
@@ -164,7 +165,7 @@ class TelegramDiscoveryAdapter:
                     contact_type="EMAIL",
                     contact_value=ce,
                     source_url=canonical_url,
-                    is_primary=True,
+                    is_primary=(idx == 0),
                     email_syntax_valid=True,
                     contact_purpose="PARTNERSHIP"
                 ))
@@ -182,16 +183,19 @@ class TelegramDiscoveryAdapter:
                 contact_purpose="PARTNERSHIP"
             ))
 
+        primary_email = next((c.contact_value for c in contacts if c.contact_type == "EMAIL" and c.is_primary), None)
+
         # 5. Partnership Intent Scoring
-        intent_res = self.scorer.score_text(description)
+        intent_res = self.scorer.score_text(description, detected_email=primary_email)
+        statement, proof_snippet = TextAnalyzer.extract_statement_and_proof(description)
         invitation = None
         if intent_res["intent_score"] > 0:
             invitation = PartnershipInvitationRecord(
                 creator_id=creator_id,
                 account_id=account_id,
                 partnership_intent_detected=True,
-                invitation_statement=description[:250],
-                proof_snippet=description[:150],
+                invitation_statement=statement[:250],
+                proof_snippet=proof_snippet[:300],
                 source_url=canonical_url,
                 partnership_type="Telegram Channel Sponsorship",
                 partnership_intent_score=intent_res["intent_score"],
@@ -215,10 +219,13 @@ class TelegramDiscoveryAdapter:
             lead_tier=LeadTier.TIER_A if (subscribers and subscribers > 25000 and intent_res["intent_score"] >= 40) else LeadTier.TIER_B
         )
 
+        topics = TopicClassifier.classify(creator_id, f"{title} {description}")
+
         bundle = FullCreatorProfileBundle(
             creator=creator,
             account=account,
             performance=perf,
+            topics=topics,
             contacts=contacts,
             invitation=invitation,
             legal_review=legal,

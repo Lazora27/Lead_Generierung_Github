@@ -45,7 +45,12 @@ class PartnershipIntentScorer:
 
         # 1. HARD BLOCK / NEGATIVE CHECKS
         # Check for explicit opt-outs or prohibitions
-        if re.search(r'\b(no unsolicited|no promo|no marketing|keine werbung|keine angebote|no sales|do not email)\b', text_lower):
+        if re.search(
+            r'\b(no unsolicited|no promo|no marketing|keine werbung|keine angebote|'
+            r'keine kooperationen|keine akquise|no collaborations?|no cold emails?|'
+            r'not accepting pitches|no sponsors?|no sponsorship|no sales|do not email)\b',
+            text_lower
+        ):
             matched_phrases.append("Explicit refusal / No unsolicited offers")
             rejection_reasons.append("Ausdrücklicher Widerspruch gegen Werbe- oder Akquise-Mails im Profil vorhanden.")
             return ScoringResult(
@@ -58,7 +63,11 @@ class PartnershipIntentScorer:
             )
 
         # Check for job search ("Open for work")
-        is_job_seeker = bool(re.search(r'\b(open for work|looking for a job|seeking employment|hire me|open to work)\b', text_lower))
+        is_job_seeker = bool(re.search(
+            r'\b(open for work|looking for a job|seeking employment|hire me|open to work|'
+            r'available for hire|job inquiries|seeking full[- ]time|looking for full[- ]time)\b',
+            text_lower
+        ))
         if is_job_seeker and not any(k in text_lower for k in ["partnership", "collaboration", "kooperation"]):
             matched_phrases.append("Open for work")
             rejection_reasons.append("Profil signalisiert Arbeitssuche (Open for work), keine geschäftliche Partnerschaftseinladung.")
@@ -88,25 +97,48 @@ class PartnershipIntentScorer:
 
         # Criterion 1: Ausdrückliche Einladung zu Kooperationen (max 25)
         score_collab = 0
-        if re.search(r'\b(brand partnerships?|partnership proposals?|research (and|&) data partnerships?|content (and|&) research partners?|content partnerships?|accepting content submissions?|partners? proposals?)\b', text_lower):
+        if re.search(
+            r'\b(brand partnerships?|partnership proposals?|research (and|&) data partnerships?|'
+            r'content (and|&) research partners?|content partnerships?|accepting content submissions?|'
+            r'partners? proposals?|content[- ]partnerschaften?|medienpartnerschaften?|gastbeiträge)\b',
+            text_lower
+        ):
             score_collab = 25
             matched_phrases.append("Spezifische Kooperations- / Content-Einladung")
-        elif re.search(r'\b(open for collaborations?|looking for (content |research )?partners(hips)?|open to partnerships?|seeking business partners?|collaboration inquiries?|partnership inquiries?)\b', text_lower):
+        elif re.search(
+            r'\b(open for collaborations?|looking for (content |research )?partners(hips)?|'
+            r'open to partnerships?|seeking business partners?|collaboration inquiries?|'
+            r'partnership inquiries?|offen für kooperationen|kooperationsanfragen|partneranfragen)\b',
+            text_lower
+        ):
             score_collab = 20
             matched_phrases.append("Allgemeine Partnerschafts-/Kollaborationseinladung")
-        elif re.search(r'\b(business inquiries welcome|open for business|open for sponsorships?|proposals welcome)\b', text_lower):
+        elif re.search(
+            r'\b(business inquiries welcome|open for business|open for sponsorships?|'
+            r'proposals welcome|geschäftliche anfragen)\b',
+            text_lower
+        ):
             score_collab = 10
             matched_phrases.append("Allgemeine geschäftliche Offenheit")
-        elif re.search(r'\b(contact me|get in touch|reach out)\b', text_lower):
+        elif re.search(r'\b(contact me|get in touch|reach out|kontakt)\b', text_lower):
             score_collab = 5
             matched_phrases.append("Allgemeiner Kontaktaufruf")
 
         # Criterion 2: Ausdrückliche Einladung per E-Mail (max 25)
         score_email = 0
-        if re.search(r'\b(email me your|send (your )?proposals? to|email for partnerships?|business inquiries to|inquiries please email|send .*?to my (business )?email|partnerships?.*?(?:contact|reach out|email)|for all (?:brand )?partnerships)\b', text_lower):
+        if re.search(
+            r'\b(email me your|send (your )?proposals? to|email for partnerships?|'
+            r'business inquiries to|inquiries please email|send .*?to my (business )?email|'
+            r'partnerships?.*?(?:contact|reach out|email)|for all (?:brand )?partnerships|'
+            r'kooperationsanfragen (?:bitte )?an|geschäftliche anfragen (?:bitte )?an|anfragen bitte an)\b',
+            text_lower
+        ):
             score_email = 25
             matched_phrases.append("Explizite Aufforderung zur E-Mail-Zusendung")
-        elif re.search(r'\b(for inquiries|contact at|business email|collab@|partnerships?@|sponsor@)\b', text_lower) or detected_email:
+        elif re.search(
+            r'\b(for inquiries|contact at|business email|collab@|partnerships?@|sponsor@|kooperation@|anfragen@)\b',
+            text_lower
+        ) or detected_email:
             score_email = 15
             matched_phrases.append("Geschäftliche E-Mail-Adresse im Profil angegeben")
         else:
@@ -114,19 +146,29 @@ class PartnershipIntentScorer:
 
         # Criterion 3: Interesse an Content-Partnerschaften (max 20)
         score_content = 0
-        if re.search(r'\b(content (and|&) research|content partnerships?|content partners?|content submissions?|useful trading resources|guest contributions?|editorial submissions?|submit your content)\b', text_lower):
+        if re.search(
+            r'\b(content (and|&) research|content partnerships?|content partners?|'
+            r'content submissions?|useful trading resources|guest contributions?|'
+            r'editorial submissions?|submit your content|content[- ]kooperation|gastbeitrag|gastartikel)\b',
+            text_lower
+        ):
             score_content = 20
             matched_phrases.append("Klares Interesse an Content- & Community-Partnerschaften")
-        elif re.search(r'\b(content|media|youtube collab|guest post|podcast guest)\b', text_lower):
+        elif re.search(r'\b(content|media|youtube collab|guest post|podcast guest|podcast[- ]gast)\b', text_lower):
             score_content = 10
             matched_phrases.append("Allgemeine Content-/Media-Relevanz")
 
         # Criterion 4: Interesse an Research und Daten (max 15)
         score_data = 0
-        if re.search(r'\b(content (and|&) research|research (and|&) data|research partners?|data partnerships?|submit your research|market research|data analysis|trading resources)\b', text_lower):
+        if re.search(
+            r'\b(content (and|&) research|research (and|&) data|research partners?|'
+            r'data partnerships?|submit your research|market research|data analysis|'
+            r'trading resources|marktanalyse|datenanalyse|trading[- ]ressourcen)\b',
+            text_lower
+        ):
             score_data = 15
             matched_phrases.append("Interesse an Research-, Analyse- & Datenpartnerschaften")
-        elif re.search(r'\b(research|statistics|data|prop firm stats|market data)\b', text_lower):
+        elif re.search(r'\b(research|statistics|data|prop firm stats|market data|backtesting|quant)\b', text_lower):
             score_data = 8
             matched_phrases.append("Allgemeiner Daten-/Research-Bezug")
 
@@ -162,8 +204,8 @@ class PartnershipIntentScorer:
         category = LegalCategory.RED
         outreach_angle = None
         
-        # Must have at least some explicit collaboration invitation to qualify for GREEN
-        if total_score >= self.thresholds.green_min_score and score_collab >= 20 and score_email >= 15:
+        # Must have at least some explicit collaboration invitation AND niche relevance to qualify for GREEN
+        if total_score >= self.thresholds.green_min_score and score_collab >= 20 and score_email >= 15 and score_niche > 0:
             category = LegalCategory.GREEN
             legal_justification = (
                 f"🟢 FREIGEGEBEN (Score: {total_score}/100): Der Creator lädt öffentlich und konkret zur Zusendung von "
@@ -173,11 +215,17 @@ class PartnershipIntentScorer:
             outreach_angle = "Direkte Beantwortung der Einladung mit konkreten, kostenfreien Content-/Research-Daten."
         elif total_score >= self.thresholds.yellow_min_score and (score_collab >= 10 or score_email >= 15):
             category = LegalCategory.YELLOW
-            legal_justification = (
-                f"🟡 MANUELLE PRÜFUNG (Score: {total_score}/100): Allgemeine geschäftliche Einladung vorhanden, "
-                f"jedoch nicht spezifisch für Content/Daten formuliert. Vor E-Mail-Versand muss das Angebot "
-                f"genau auf die Profilausrichtung abgestimmt werden."
-            )
+            if total_score >= self.thresholds.green_min_score and score_niche == 0:
+                legal_justification = (
+                    f"🟡 MANUELLE PRÜFUNG (Score: {total_score}/100): Hoher Kooperations-Intent erkannt, "
+                    f"jedoch kein eindeutiger Finanz-/Trading-Nischenbezug. Vor Kontaktaufnahme thematischen Fit prüfen."
+                )
+            else:
+                legal_justification = (
+                    f"🟡 MANUELLE PRÜFUNG (Score: {total_score}/100): Allgemeine geschäftliche Einladung vorhanden, "
+                    f"jedoch nicht spezifisch für Content/Daten formuliert. Vor E-Mail-Versand muss das Angebot "
+                    f"genau auf die Profilausrichtung abgestimmt werden."
+                )
             outreach_angle = "Sehr vorsichtige, individuelle Anfrage mit direktem Bezug auf sein Video/Format."
         else:
             category = LegalCategory.RED
@@ -197,11 +245,22 @@ class PartnershipIntentScorer:
             legal_justification=legal_justification
         )
 
-    def score_text(self, text: str, detected_email: Optional[str] = None) -> Dict[str, Any]:
+    def score_text(
+        self,
+        text: str,
+        detected_email: Optional[str] = None,
+        source_is_recent: bool = True,
+        creator_niche: Optional[str] = None
+    ) -> Dict[str, Any]:
         """
         Convenience dictionary wrapper around evaluate() for platform adapters.
         """
-        res = self.evaluate(text=text, detected_email=detected_email)
+        res = self.evaluate(
+            text=text,
+            detected_email=detected_email,
+            source_is_recent=source_is_recent,
+            creator_niche=creator_niche
+        )
         return {
             "intent_score": res.score,
             "legal_category": res.category.value,

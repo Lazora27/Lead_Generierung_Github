@@ -28,6 +28,7 @@ from core.models_master import (
 from database.storage_master import MasterLeadRepository
 from core.intent_scorer import PartnershipIntentScorer
 from core.email_extractor import extract_clean_emails, clean_email
+from scrapers.text_analyzer import TextAnalyzer
 from intelligence.topic_classifier import TopicClassifier
 
 logger = logging.getLogger("GitHubAdapter")
@@ -73,9 +74,36 @@ class GitHubDiscoveryAdapter:
 
         return []
 
-    def extract_repo_creator_bundle(self, item: Dict[str, Any], persist: bool = True) -> Optional[FullCreatorProfileBundle]:
+    def fetch_user_profile(self, login: str) -> Optional[Dict[str, Any]]:
         """
-        Transforms raw GitHub repository item into FullCreatorProfileBundle.
+        Fetches public GitHub user profile metadata (bio, email, blog, followers)
+        to enrich repository owner leads with creator contact details.
+        """
+        if not login:
+            return None
+        url = f"https://api.github.com/users/{urllib.parse.quote(login)}"
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) OmniLeadResearch/1.0",
+            "Accept": "application/vnd.github.v3+json"
+        }
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                if resp.status == 200:
+                    return json.loads(resp.read().decode('utf-8'))
+        except Exception as e:
+            logger.warning(f"Could not fetch GitHub user profile for '{login}': {e}")
+        return None
+
+    def extract_repo_creator_bundle(
+        self,
+        item: Dict[str, Any],
+        persist: bool = True,
+        user_data: Optional[Dict[str, Any]] = None
+    ) -> Optional[FullCreatorProfileBundle]:
+        """
+        Transforms raw GitHub repository item (and optional user profile metadata)
+        into FullCreatorProfileBundle.
         """
         owner = item.get("owner", {})
         owner_login = owner.get("login")
@@ -87,6 +115,14 @@ class GitHubDiscoveryAdapter:
         stars = item.get("stargazers_count", 0)
         language = item.get("language")
 
+        profile = user_data or {}
+        user_bio = profile.get("bio") or ""
+        user_email = profile.get("email") or ""
+        user_blog = profile.get("blog") or ""
+        user_name = profile.get("name") or owner_login
+        user_followers = profile.get("followers") or 0
+        reach_metric = max(stars, user_followers)
+
         existing_creator_id = self.repo.find_creator_by_platform_id("GITHUB", owner_id)
         creator_id = existing_creator_id or str(uuid.uuid4())
         account_id = f"gh_{owner_login}"
@@ -94,9 +130,9 @@ class GitHubDiscoveryAdapter:
         # 1. Creator Master Record
         creator = CreatorMasterRecord(
             creator_id=creator_id,
-            canonical_name=owner_login,
+            canonical_name=user_name,
             account_type=AccountType.CREATOR,
-            full_public_business_name=f"{owner_login} ({repo_name})",
+            full_public_business_name=f"{user_name} ({repo_name})",
             overall_status="ACTIVE"
         )
 
@@ -113,17 +149,18 @@ class GitHubDiscoveryAdapter:
         )
 
         # 3. Performance Snapshot
-        reach_grade = AudienceReachGrade.GRADE_A if stars >= 500 else (AudienceReachGrade.GRADE_B if stars >= 50 else AudienceReachGrade.GRADE_C)
+        reach_grade = AudienceReachGrade.GRADE_A if reach_metric >= 500 else (AudienceReachGrade.GRADE_B if reach_metric >= 50 else AudienceReachGrade.GRADE_C)
         perf = PerformanceSnapshotRecord(
             account_id=account_id,
-            follower_count=stars,
+            follower_count=reach_metric,
             audience_reach_grade=reach_grade
         )
 
-        # 4. Contacts (Bio & Description emails)
+        # 4. Contacts (Repo description + user bio/email/blog)
         contacts = []
-        raw_emails = extract_clean_emails(description)
-        for e in raw_emails:
+        contact_corpus = "\n".join(filter(None, [user_email, user_bio, description]))
+        raw_emails = extract_clean_emails(contact_corpus)
+        for idx, e in enumerate(raw_emails):
             ce = clean_email(e)
             if ce:
                 contacts.append(BusinessContactRecord(
@@ -132,23 +169,38 @@ class GitHubDiscoveryAdapter:
                     contact_type="EMAIL",
                     contact_value=ce,
                     source_url=item.get("html_url", owner_url),
-                    is_primary=True,
+                    is_primary=(idx == 0),
                     email_syntax_valid=True,
                     verification_status="SYNTAX_VALIDATED",
                     contact_purpose="PARTNERSHIP"
                 ))
 
+        if user_blog and user_blog.startswith(("http://", "https://")):
+            contacts.append(BusinessContactRecord(
+                creator_id=creator_id,
+                account_id=account_id,
+                contact_type="WEBSITE",
+                contact_value=user_blog.strip(),
+                source_url=owner_url,
+                is_primary=(len(contacts) == 0),
+                contact_purpose="PARTNERSHIP"
+            ))
+
+        primary_email = next((c.contact_value for c in contacts if c.contact_type == "EMAIL" and c.is_primary), None)
+
         # 5. Partnership Intent Scoring
-        combined_text = f"{description} {repo_name} {language or ''}"
-        intent_res = self.scorer.score_text(combined_text)
+        intent_source = "\n".join(filter(None, [user_bio, description]))
+        combined_text = f"{intent_source} {repo_name} {language or ''}".strip()
+        intent_res = self.scorer.score_text(combined_text, detected_email=primary_email)
+        statement, proof_snippet = TextAnalyzer.extract_statement_and_proof(intent_source or combined_text)
         invitation = None
         if intent_res["intent_score"] > 0:
             invitation = PartnershipInvitationRecord(
                 creator_id=creator_id,
                 account_id=account_id,
                 partnership_intent_detected=True,
-                invitation_statement=description[:250],
-                proof_snippet=description[:150],
+                invitation_statement=statement[:250],
+                proof_snippet=proof_snippet[:300],
                 source_url=item.get("html_url", owner_url),
                 partnership_type="Quantitative Research & Strategy Collaboration",
                 partnership_intent_score=intent_res["intent_score"],
@@ -167,14 +219,14 @@ class GitHubDiscoveryAdapter:
         # 7. Strategic Score
         score = CreatorScoreRecord(
             creator_id=creator_id,
-            reach_score=min(stars / 10.0, 100.0),
+            reach_score=min(reach_metric / 10.0, 100.0),
             research_content_fit_score=90.0, # High affinity for backtesting and quantitative models
-            overall_lead_score=round(min((stars / 20.0) + (intent_res["intent_score"] * 0.6) + 30.0, 100.0), 1),
-            lead_tier=LeadTier.TIER_A if stars >= 500 else LeadTier.TIER_B
+            overall_lead_score=round(min((reach_metric / 20.0) + (intent_res["intent_score"] * 0.6) + 30.0, 100.0), 1),
+            lead_tier=LeadTier.TIER_A if reach_metric >= 500 else LeadTier.TIER_B
         )
 
         # Thematic Topic Classification
-        topics = TopicClassifier.classify(creator_id, f"{repo_name} {description} {language or ''}")
+        topics = TopicClassifier.classify(creator_id, f"{repo_name} {intent_source} {language or ''}")
 
         bundle = FullCreatorProfileBundle(
             creator=creator,
@@ -192,14 +244,21 @@ class GitHubDiscoveryAdapter:
 
         return bundle
 
-    def discover_quant_creators(self, query: str = "algorithmic trading", limit: int = 10) -> List[FullCreatorProfileBundle]:
+    def discover_quant_creators(
+        self,
+        query: str = "algorithmic trading",
+        limit: int = 10,
+        enrich_profiles: bool = True
+    ) -> List[FullCreatorProfileBundle]:
         """
         Discovers quant creators and persists them into the database.
         """
         items = self.search_quant_repositories(query, limit=limit)
         bundles = []
         for it in items:
-            b = self.extract_repo_creator_bundle(it, persist=True)
+            login = (it.get("owner") or {}).get("login")
+            user_data = self.fetch_user_profile(login) if (enrich_profiles and login) else None
+            b = self.extract_repo_creator_bundle(it, persist=True, user_data=user_data)
             if b:
                 bundles.append(b)
         return bundles

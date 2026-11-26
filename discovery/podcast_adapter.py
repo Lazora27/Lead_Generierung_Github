@@ -29,7 +29,7 @@ from core.models_master import (
 )
 from database.storage_master import MasterLeadRepository
 from core.intent_scorer import PartnershipIntentScorer
-from scrapers.text_analyzer import extract_emails, clean_email
+from scrapers.text_analyzer import extract_emails, clean_email, TextAnalyzer
 from intelligence.topic_classifier import TopicClassifier
 
 logger = logging.getLogger("PodcastAdapter")
@@ -217,7 +217,8 @@ class PodcastDiscoveryAdapter:
 
         # Check description for additional explicit creator business emails
         extra_emails = extract_emails(description)
-        for e in extra_emails:
+        has_primary_non_tech = any(c.is_primary for c in contacts)
+        for idx, e in enumerate(extra_emails):
             ce = clean_email(e)
             if ce and ce != host_email:
                 contacts.append(BusinessContactRecord(
@@ -226,24 +227,31 @@ class PodcastDiscoveryAdapter:
                     contact_type="EMAIL",
                     contact_value=ce,
                     source_url=view_url,
-                    is_primary=True, # Explicit bio email takes precedence over RSS host
+                    is_primary=(not has_primary_non_tech and idx == 0), # Explicit bio email takes precedence over RSS host
                     email_syntax_valid=True,
                     verification_status="SYNTAX_VALIDATED",
                     contact_purpose="PARTNERSHIP",
                     confidence_score=0.9
                 ))
 
+        # Only pass verified creator business email (never TECHNICAL_FEED_OWNER) to intent scorer
+        primary_creator_email = next(
+            (c.contact_value for c in contacts if c.contact_type == "EMAIL" and c.is_primary),
+            None
+        )
+
         # 5. Partnership Intent Scoring
         combined_text = f"{description} {podcast_name} {artist_name}"
-        intent_res = self.scorer.score_text(combined_text)
+        intent_res = self.scorer.score_text(combined_text, detected_email=primary_creator_email)
+        statement, proof_snippet = TextAnalyzer.extract_statement_and_proof(description or combined_text)
         invitation = None
         if intent_res["intent_score"] > 0:
             invitation = PartnershipInvitationRecord(
                 creator_id=creator_id,
                 account_id=account_id,
                 partnership_intent_detected=True,
-                invitation_statement=description[:250],
-                proof_snippet=description[:150],
+                invitation_statement=statement[:250],
+                proof_snippet=proof_snippet[:300],
                 source_url=view_url,
                 partnership_type="Podcast Sponsorship / Guest Interview",
                 partnership_intent_score=intent_res["intent_score"],

@@ -366,6 +366,38 @@ class MasterLeadRepository:
                     state_json = excluded.state_json
             """, (platform, last_identifier, processed_count, state_json))
 
+    TELEMETRY_CHECKPOINT_PLATFORM = "__DISCOVERY_TELEMETRY__"
+
+    def save_discovery_telemetry(self, session_id: str, telemetry: Dict[str, Any]) -> None:
+        """Persists latest runtime discovery telemetry (including pagination truncation) to SQLite checkpoints."""
+        payload = {
+            "session_id": session_id,
+            "pagination_truncated": bool(telemetry.get("pagination_truncated", False)),
+            "truncated_platforms": list(telemetry.get("truncated_platforms", [])),
+            **{
+                k: v
+                for k, v in telemetry.items()
+                if k not in {"pagination_truncated", "truncated_platforms"}
+            },
+        }
+        self.save_checkpoint(
+            platform=self.TELEMETRY_CHECKPOINT_PLATFORM,
+            last_identifier=session_id,
+            processed_count=len(payload["truncated_platforms"]),
+            state_json=json.dumps(payload, ensure_ascii=False),
+        )
+
+    def get_latest_discovery_telemetry(self) -> Optional[Dict[str, Any]]:
+        """Loads the latest persisted runtime discovery telemetry from SQLite checkpoints."""
+        cp = self.get_checkpoint(self.TELEMETRY_CHECKPOINT_PLATFORM)
+        if not cp or not cp.get("state_json"):
+            return None
+        try:
+            data = json.loads(cp["state_json"])
+            return data if isinstance(data, dict) else None
+        except (TypeError, json.JSONDecodeError):
+            return None
+
     def get_checkpoint(self, platform: str) -> Optional[Dict[str, Any]]:
         with self._get_connection() as conn:
             cur = conn.cursor()

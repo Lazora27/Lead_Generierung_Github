@@ -8,8 +8,10 @@ import uuid
 import time
 import random
 import logging
-from typing import List, Dict, Any, Optional, Set
+from typing import List, Dict, Any, Optional, Set, Callable, Tuple
 import yt_dlp
+
+from discovery.pagination import paginate_search_results
 
 from discovery.youtube_master_extractor import YouTubeMasterExtractor
 from database.storage_master import MasterLeadRepository
@@ -25,6 +27,9 @@ class YouTubeDiscoveryEngine:
     Automated zero-API-cost YouTube channel discovery engine.
     """
 
+    MAX_PAGE_LIMIT = 50
+    MAX_SEARCH_PAGES = 1
+
     def __init__(
         self,
         repo: Optional[MasterLeadRepository] = None,
@@ -38,11 +43,19 @@ class YouTubeDiscoveryEngine:
         self.min_delay = min_delay_sec
         self.max_delay = max_delay_sec
 
-    def search_channels(self, query: str, max_results: int = 10) -> List[Dict[str, str]]:
+    def search_channels(
+        self,
+        query: str,
+        max_results: int = 10,
+        on_truncated: Optional[Callable[[int, int, int], None]] = None,
+    ) -> List[Dict[str, str]]:
         """
         Executes flat ytsearch to discover relevant video/channel results without downloading media.
         Returns a list of unique candidate channels with their URLs and names.
         """
+        if max_results <= 0:
+            return []
+
         ydl_opts = {
             'extract_flat': True,
             'skip_download': True,
@@ -51,42 +64,50 @@ class YouTubeDiscoveryEngine:
             'ignoreerrors': True,
         }
 
-        search_target = f"ytsearch{max_results}:{query}"
-        candidate_channels = []
-        seen_urls: Set[str] = set()
+        def fetch_page(_page: int, _offset: int, page_size: int) -> Tuple[Optional[List[Any]], bool]:
+            search_target = f"ytsearch{page_size}:{query}"
+            candidate_channels: List[Dict[str, Any]] = []
+            seen_urls: Set[str] = set()
+            try:
+                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                    res = ydl.extract_info(search_target, download=False)
+                    if not res or 'entries' not in res:
+                        return None, False
 
-        try:
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                res = ydl.extract_info(search_target, download=False)
-                if not res or 'entries' not in res:
-                    return []
+                    for entry in res['entries']:
+                        if not entry:
+                            continue
 
-                for entry in res['entries']:
-                    if not entry:
-                        continue
+                        # yt-dlp search returns videos; extract uploader/channel info
+                        channel_url = (
+                            entry.get('channel_url') or
+                            entry.get('uploader_url') or
+                            (f"https://www.youtube.com/channel/{entry.get('channel_id')}" if entry.get('channel_id') else None)
+                        )
+                        channel_name = entry.get('channel') or entry.get('uploader') or "Unknown"
+                        channel_id = entry.get('channel_id')
 
-                    # yt-dlp search returns videos; extract uploader/channel info
-                    channel_url = (
-                        entry.get('channel_url') or
-                        entry.get('uploader_url') or
-                        (f"https://www.youtube.com/channel/{entry.get('channel_id')}" if entry.get('channel_id') else None)
-                    )
-                    channel_name = entry.get('channel') or entry.get('uploader') or "Unknown"
-                    channel_id = entry.get('channel_id')
+                        if channel_url and channel_url not in seen_urls:
+                            seen_urls.add(channel_url)
+                            candidate_channels.append({
+                                "channel_url": channel_url,
+                                "channel_name": channel_name,
+                                "channel_id": channel_id,
+                                "sample_video_title": entry.get('title')
+                            })
+                return candidate_channels, False
+            except Exception as e:
+                logger.error(f"Error executing YouTube search for query '{query}': {e}")
+                return None, False
 
-                    if channel_url and channel_url not in seen_urls:
-                        seen_urls.add(channel_url)
-                        candidate_channels.append({
-                            "channel_url": channel_url,
-                            "channel_name": channel_name,
-                            "channel_id": channel_id,
-                            "sample_video_title": entry.get('title')
-                        })
-
-        except Exception as e:
-            logger.error(f"Error executing YouTube search for query '{query}': {e}")
-
-        return candidate_channels
+        return paginate_search_results(
+            limit=max_results,
+            max_page_size=self.MAX_PAGE_LIMIT,
+            max_pages=self.MAX_SEARCH_PAGES,
+            fetch_page=fetch_page,
+            item_key=lambda c: c.get("channel_url"),
+            on_truncated=on_truncated,
+        )
 
     def discover_from_query(
         self,

@@ -170,14 +170,27 @@ def _print_truncation_warning(res: Dict[str, Any]) -> None:
     telemetry = res.get("telemetry") or {}
     if not telemetry.get("pagination_truncated"):
         return
-    platforms = sorted({
-        entry.get("platform", "UNKNOWN")
+    entries = [
+        entry
         for entry in telemetry.get("truncated_platforms", [])
         if isinstance(entry, dict)
-    })
+    ]
+    platforms = sorted({entry.get("platform", "UNKNOWN") for entry in entries})
     platform_str = ", ".join(platforms) if platforms else "unbekannt"
+    detail_parts = []
+    for entry in entries:
+        meta = []
+        if entry.get("max_pages") is not None:
+            meta.append(f"max_pages={entry['max_pages']}")
+        if entry.get("limit") is not None:
+            meta.append(f"limit={entry['limit']}")
+        if entry.get("collected") is not None:
+            meta.append(f"collected={entry['collected']}")
+        if meta:
+            detail_parts.append(f"{entry.get('platform', 'UNKNOWN')} ({', '.join(meta)})")
+    detail_str = f" — Details: {'; '.join(detail_parts)}" if detail_parts else ""
     console.print(
-        f"[yellow]⚠ Pagination-Limit erreicht (gekürzte Plattformen: {platform_str}).[/]"
+        f"[yellow]⚠ Pagination-Limit erreicht ({len(entries)} gekürzt; gekürzte Plattformen: {platform_str}){detail_str}.[/]"
     )
 
 
@@ -212,8 +225,11 @@ def cmd_export_master():
     exporter = MasterExporter()
     excel_path = exporter.export_excel()
     csv_path = exporter.export_csv()
+    telemetry_path = exporter.export_telemetry_json()
     console.print(f"[bold green]✓ Excel Workbook erstellt:[/] {excel_path}")
     console.print(f"[bold green]✓ Flat CSV erstellt:[/] {csv_path}")
+    if telemetry_path is not None:
+        console.print(f"[bold green]✓ Discovery Telemetry JSON erstellt:[/] {telemetry_path}")
 
 
 def cmd_test_statement(statement: str, email: str = "partner@example.com"):
@@ -336,9 +352,14 @@ def cmd_export():
     
     n_json = repo.export_to_json(json_path)
     n_csv = repo.export_to_csv(csv_path)
+    telemetry_json = MasterExporter().export_telemetry_json(
+        default_settings.data_dir / "discovery_telemetry.json"
+    )
 
     console.print(f"[green]✓ Exportiert: {n_json} Leads nach {json_path}[/]")
     console.print(f"[green]✓ Exportiert: {n_csv} Leads nach {csv_path}[/]")
+    if telemetry_json is not None:
+        console.print(f"[green]✓ Exportiert: Discovery-Telemetrie nach {telemetry_json}[/]")
 
 
 def cmd_optout(email: str):

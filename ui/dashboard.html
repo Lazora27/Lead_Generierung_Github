@@ -234,6 +234,8 @@
         </div>
     </div>
 
+    <div id="truncationBanner" style="display:none; margin-bottom:16px; padding:12px 16px; border-radius:10px; border:1px solid rgba(245, 158, 11, 0.4); background:rgba(245, 158, 11, 0.12); color:#fbbf24; font-size:13px;"></div>
+
     <div class="controls">
         <div class="search-box">
             <input type="text" id="searchInput" placeholder="Suche nach Creator, E-Mail oder Statement..." oninput="filterData()">
@@ -281,7 +283,32 @@
 let leadsData = [];
 let currentCategory = 'ALL';
 
+async function loadDiscoveryTelemetry() {
+    const banner = document.getElementById('truncationBanner');
+    if (!banner) return;
+    try {
+        const res = await fetch('../data/discovery_telemetry.json');
+        if (!res.ok) return;
+        const telemetry = await res.json();
+        if (telemetry && telemetry.pagination_truncated) {
+            const entries = Array.isArray(telemetry.truncated_platforms) ? telemetry.truncated_platforms : [];
+            const details = entries.map(e => {
+                const parts = [e.platform || 'UNKNOWN'];
+                if (e.max_pages != null) parts.push(`max_pages=${e.max_pages}`);
+                if (e.limit != null) parts.push(`limit=${e.limit}`);
+                if (e.collected != null) parts.push(`collected=${e.collected}`);
+                return parts.join(' ');
+            }).join(' · ');
+            banner.textContent = `⚠ Pagination-Limit erreicht (${entries.length} gekürzt): ${details}`;
+            banner.style.display = 'block';
+        } else {
+            banner.style.display = 'none';
+        }
+    } catch(e) {}
+}
+
 async function loadSampleData() {
+    loadDiscoveryTelemetry();
     try {
         const res = await fetch('../data/leads.json');
         if (res.ok) {

@@ -4,6 +4,7 @@ Generates multi-sheet Excel workbooks, clean CSVs, and audit reports from SQLite
 """
 from pathlib import Path
 from typing import Optional, Dict, Any
+import json
 import sqlite3
 import pandas as pd
 
@@ -117,6 +118,8 @@ class MasterExporter:
                 JOIN creators c ON comm.creator_id = c.creator_id
             """, conn)
 
+        telemetry = self.repo.get_latest_discovery_telemetry()
+
         # Write to Excel with openpyxl
         with pd.ExcelWriter(str(target_path), engine="openpyxl") as writer:
             df_leads.to_excel(writer, sheet_name="Qualified Leads", index=False)
@@ -124,7 +127,48 @@ class MasterExporter:
             df_fits.to_excel(writer, sheet_name="Prop Firm Matches", index=False)
             df_keywords.to_excel(writer, sheet_name="Keyword Yield", index=False)
             df_comm.to_excel(writer, sheet_name="Communities", index=False)
+            if telemetry is not None:
+                truncated_entries = telemetry.get("truncated_platforms") or []
+                if truncated_entries:
+                    rows = [
+                        {
+                            "session_id": telemetry.get("session_id"),
+                            "pagination_truncated": bool(telemetry.get("pagination_truncated", False)),
+                            "platform": entry.get("platform"),
+                            "query": entry.get("query"),
+                            "max_pages": entry.get("max_pages"),
+                            "limit": entry.get("limit"),
+                            "collected": entry.get("collected"),
+                        }
+                        for entry in truncated_entries
+                        if isinstance(entry, dict)
+                    ]
+                else:
+                    rows = [{
+                        "session_id": telemetry.get("session_id"),
+                        "pagination_truncated": bool(telemetry.get("pagination_truncated", False)),
+                        "platform": None,
+                        "query": None,
+                        "max_pages": None,
+                        "limit": None,
+                        "collected": None,
+                    }]
+                pd.DataFrame(rows).to_excel(writer, sheet_name="Discovery Telemetry", index=False)
 
+        return target_path
+
+    def export_telemetry_json(self, output_path: Optional[Path] = None) -> Optional[Path]:
+        """
+        Exports persisted discovery telemetry (including pagination_truncated and truncated_platforms) to JSON.
+        Returns None if no runtime telemetry has been persisted yet.
+        """
+        telemetry = self.repo.get_latest_discovery_telemetry()
+        if telemetry is None:
+            return None
+        target_path = output_path or (self.exports_dir / "discovery_telemetry.json")
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(target_path, "w", encoding="utf-8") as f:
+            json.dump(telemetry, f, indent=2, ensure_ascii=False)
         return target_path
 
     def export_csv(self, output_path: Optional[Path] = None) -> Path:

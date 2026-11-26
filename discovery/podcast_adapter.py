@@ -8,10 +8,13 @@ import uuid
 import re
 import urllib.request
 import urllib.parse
+import urllib.error
 import json
 import xml.etree.ElementTree as ET
 import logging
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Callable, Tuple
+
+from discovery.pagination import paginate_search_results
 
 from core.models_master import (
     FullCreatorProfileBundle,
@@ -50,35 +53,76 @@ class PodcastDiscoveryAdapter:
     """
 
     SEARCH_ENDPOINT = "https://itunes.apple.com/search"
+    MAX_PAGE_LIMIT = 200
+    MAX_SEARCH_PAGES = 25
 
-    def __init__(self, repo: Optional[MasterLeadRepository] = None):
+    def __init__(
+        self,
+        repo: Optional[MasterLeadRepository] = None,
+        http_fetcher: Optional[Callable[[str, Dict[str, str]], Tuple[Optional[Dict[str, Any]], bool]]] = None,
+    ):
         self.repo = repo or MasterLeadRepository()
         self.scorer = PartnershipIntentScorer()
+        self.http_fetcher = http_fetcher
 
-    def search_podcasts(self, query: str, limit: int = 15) -> List[Dict[str, Any]]:
-        """
-        Queries Apple iTunes public search API for podcasts.
-        """
-        params = {
-            "term": query,
-            "entity": "podcast",
-            "limit": limit
-        }
-        url = f"{self.SEARCH_ENDPOINT}?{urllib.parse.urlencode(params)}"
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
-        }
+    def _get_json(self, url: str, headers: Dict[str, str]) -> Tuple[Optional[Dict[str, Any]], bool]:
+        if self.http_fetcher is not None:
+            return self.http_fetcher(url, headers)
         req = urllib.request.Request(url, headers=headers)
-
         try:
             with urllib.request.urlopen(req, timeout=10) as resp:
                 if resp.status == 200:
-                    data = json.loads(resp.read().decode('utf-8'))
-                    return data.get("results", [])
+                    return json.loads(resp.read().decode("utf-8")), False
+                return None, False
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                logger.warning("Apple Podcasts API rate limit (HTTP 429). Stopping.")
+                return None, True
+            logger.error(f"Apple Podcasts HTTP error {e.code}: {e}")
+            return None, False
         except Exception as e:
-            logger.error(f"Error querying Apple Podcasts for '{query}': {e}")
+            logger.error(f"Error querying Apple Podcasts: {e}")
+            return None, False
 
-        return []
+    def search_podcasts(
+        self,
+        query: str,
+        limit: int = 15,
+        on_truncated: Optional[Callable[[int, int, int], None]] = None,
+    ) -> List[Dict[str, Any]]:
+        """
+        Queries Apple iTunes public search API for podcasts with offset pagination.
+        """
+        if limit <= 0:
+            return []
+
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+        }
+
+        def fetch_page(_page: int, offset: int, page_limit: int) -> Tuple[Optional[List[Any]], bool]:
+            params: Dict[str, Any] = {
+                "term": query,
+                "entity": "podcast",
+                "limit": page_limit,
+            }
+            if offset > 0:
+                params["offset"] = offset
+            url = f"{self.SEARCH_ENDPOINT}?{urllib.parse.urlencode(params)}"
+            data, rate_limited = self._get_json(url, headers)
+            if rate_limited or data is None:
+                return None, rate_limited
+            results = data.get("results")
+            return (results if isinstance(results, list) else None), False
+
+        return paginate_search_results(
+            limit=limit,
+            max_page_size=self.MAX_PAGE_LIMIT,
+            max_pages=self.MAX_SEARCH_PAGES,
+            fetch_page=fetch_page,
+            item_key=lambda p: str(p["collectionId"]) if p.get("collectionId") is not None else p.get("feedUrl"),
+            on_truncated=on_truncated,
+        )
 
     def parse_rss_feed(self, feed_url: str) -> Dict[str, Any]:
         """

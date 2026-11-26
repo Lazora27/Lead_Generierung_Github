@@ -80,7 +80,11 @@ class UniversalDiscoveryEngine:
             try:
                 job_id = f"{job_base_id}_yt"
                 self.repo.create_job(job_id, "YouTube", query)
-                candidates = self.yt_engine.search_channels(query, max_results=limit_per_platform)
+                candidates = self.yt_engine.search_channels(
+                    query,
+                    max_results=limit_per_platform,
+                    on_truncated=_make_truncation_callback("YOUTUBE"),
+                )
                 raw_results_total += len(candidates)
                 new_yt = 0
 
@@ -114,7 +118,11 @@ class UniversalDiscoveryEngine:
             try:
                 job_id = f"{job_base_id}_sub"
                 self.repo.create_job(job_id, "Substack", query)
-                raw_pubs = self.substack_adapter.search_publications(query, limit=limit_per_platform)
+                raw_pubs = self.substack_adapter.search_publications(
+                    query,
+                    limit=limit_per_platform,
+                    on_truncated=_make_truncation_callback("SUBSTACK"),
+                )
                 raw_results_total += len(raw_pubs)
                 new_sub = 0
 
@@ -139,7 +147,11 @@ class UniversalDiscoveryEngine:
             try:
                 job_id = f"{job_base_id}_pod"
                 self.repo.create_job(job_id, "Podcast", query)
-                pod_items = self.podcast_adapter.search_podcasts(query, limit=limit_per_platform)
+                pod_items = self.podcast_adapter.search_podcasts(
+                    query,
+                    limit=limit_per_platform,
+                    on_truncated=_make_truncation_callback("PODCAST"),
+                )
                 raw_results_total += len(pod_items)
                 new_pod = 0
 
@@ -164,7 +176,11 @@ class UniversalDiscoveryEngine:
             try:
                 job_id = f"{job_base_id}_bsky"
                 self.repo.create_job(job_id, "Bluesky", query)
-                actors = self.bluesky_adapter.search_actors(query, limit=limit_per_platform)
+                actors = self.bluesky_adapter.search_actors(
+                    query,
+                    limit=limit_per_platform,
+                    on_truncated=_make_truncation_callback("BLUESKY"),
+                )
                 raw_results_total += len(actors)
                 new_bsky = 0
 
@@ -248,6 +264,14 @@ class UniversalDiscoveryEngine:
         creators_per_min = round((new_creators_total / duration_sec) * 60, 1)
         contacts_per_hour = round((contacts_total / duration_sec) * 3600, 1)
 
+        telemetry = {
+            "unique_creators_per_minute": creators_per_min,
+            "business_contacts_per_hour": contacts_per_hour,
+            "pagination_truncated": len(truncated_platforms) > 0,
+            "truncated_platforms": truncated_platforms,
+        }
+        self.repo.save_discovery_telemetry(job_base_id, telemetry)
+
         return {
             "query": query,
             "session_id": job_base_id,
@@ -256,12 +280,7 @@ class UniversalDiscoveryEngine:
             "new_creators_persisted": new_creators_total,
             "contacts_found": contacts_total,
             "partnership_invitations_found": invitations_total,
-            "telemetry": {
-                "unique_creators_per_minute": creators_per_min,
-                "business_contacts_per_hour": contacts_per_hour,
-                "pagination_truncated": len(truncated_platforms) > 0,
-                "truncated_platforms": truncated_platforms,
-            }
+            "telemetry": telemetry,
         }
 
     def run_brand_discovery_matrix(self, max_brands: int = 5, limit_per_platform: int = 5) -> Dict[str, Any]:
@@ -287,13 +306,16 @@ class UniversalDiscoveryEngine:
                 truncated_platforms.append({**entry, "query": q_str})
             time.sleep(1.0)  # Safe inter-query pacing
 
+        matrix_telemetry = {
+            "pagination_truncated": len(truncated_platforms) > 0,
+            "truncated_platforms": truncated_platforms,
+        }
+        self.repo.save_discovery_telemetry(session_id, matrix_telemetry)
+
         return {
             "session_id": session_id,
             "queries_executed": min(len(brand_queries), max_brands * 2),
             "total_new_creators": total_discovered,
             "total_contacts": total_contacts,
-            "telemetry": {
-                "pagination_truncated": len(truncated_platforms) > 0,
-                "truncated_platforms": truncated_platforms,
-            },
+            "telemetry": matrix_telemetry,
         }

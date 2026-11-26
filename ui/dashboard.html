@@ -221,7 +221,7 @@
             <select id="telemetrySessionSelect" class="session-select" aria-label="Discovery Session" onchange="onTelemetrySessionChange()">
                 <option value="">Aktuellste Session</option>
             </select>
-            <span id="telemetrySessionHint" style="display:none; font-size:12px; color:#fbbf24;" role="status" aria-live="polite"></span>
+            <span id="telemetrySessionHint" style="display:none; font-size:12px; color:#fbbf24;" role="status" aria-live="polite" aria-atomic="true"></span>
             <button class="btn-filter active" onclick="loadSampleData()">🔄 Daten aktualisieren</button>
         </div>
     </header>
@@ -250,7 +250,7 @@
     </div>
 
     <div id="truncationBanner" style="display:none; margin-bottom:16px; padding:12px 16px; border-radius:10px; border:1px solid rgba(245, 158, 11, 0.4); background:rgba(245, 158, 11, 0.12); color:#fbbf24; font-size:13px;"></div>
-    <div id="dataSourceHint" role="status" aria-live="polite" style="display:none; margin-bottom:16px; padding:10px 14px; border-radius:10px; border:1px solid rgba(56, 189, 248, 0.35); background:rgba(56, 189, 248, 0.1); color:#7dd3fc; font-size:13px;"></div>
+    <div id="dataSourceHint" role="status" aria-live="polite" aria-atomic="true" style="display:none; margin-bottom:16px; padding:10px 14px; border-radius:10px; border:1px solid rgba(56, 189, 248, 0.35); background:rgba(56, 189, 248, 0.1); color:#7dd3fc; font-size:13px;"></div>
 
     <div class="controls">
         <div class="search-box">
@@ -285,7 +285,7 @@
 </div>
 
 <!-- Audit Modal -->
-<div class="modal-overlay" id="auditModal">
+<div class="modal-overlay" id="auditModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-content">
         <div class="modal-header">
             <h3 id="modalTitle">Audit-Nachweis (§ 7 UWG)</h3>
@@ -338,7 +338,9 @@ async function loadTelemetrySessions() {
         return;
     }
     if (!res.ok) {
-        if (res.status === 404) {
+        if (res.status === 0) {
+            setTelemetrySessionHint('Sessions nicht verfügbar (Netzwerk-/CORS-Blockade)');
+        } else if (res.status === 404) {
             setTelemetrySessionHint('Sessions-Endpunkt nicht verfügbar (404 · statischer Modus)');
         } else if (typeof res.status === 'number' && res.status >= 500) {
             setTelemetrySessionHint(`Sessions-Abruf fehlgeschlagen (Serverfehler HTTP ${res.status})`);
@@ -440,31 +442,53 @@ async function fetchLeadsSource(url) {
     try {
         res = await fetch(url);
     } catch (e) {
-        return { leads: null, error: 'Netzwerkfehler' };
+        if (e && e.name === 'AbortError') {
+            return { leads: null, error: 'Timeout', kind: 'timeout' };
+        }
+        return { leads: null, error: 'Netzwerkfehler', kind: 'network' };
     }
     if (!res) {
-        return { leads: null, error: 'keine Antwort' };
+        return { leads: null, error: 'keine Antwort', kind: 'network' };
     }
     if (!res.ok) {
-        const status = typeof res.status === 'number' ? `HTTP ${res.status}` : 'keine Antwort';
-        return { leads: null, error: status };
+        if (res.status === 0) {
+            return { leads: null, error: 'Netzwerk-/CORS-Blockade', kind: 'network' };
+        }
+        if (typeof res.status === 'number') {
+            const kind = res.status >= 500 ? 'server' : (res.status === 404 ? 'not_found' : 'http');
+            return { leads: null, error: `HTTP ${res.status}`, kind };
+        }
+        return { leads: null, error: 'keine Antwort', kind: 'http' };
     }
     let payload;
     try {
         payload = await res.json();
     } catch (e) {
-        return { leads: null, error: 'JSON-Fehler' };
+        return { leads: null, error: 'JSON-Fehler', kind: 'json' };
     }
     const leads = extractLeadsArray(payload);
     if (!leads) {
-        return { leads: null, error: 'ungültiges Format' };
+        return { leads: null, error: 'ungültiges Format', kind: 'format' };
     }
-    return { leads, error: null };
+    return { leads, error: null, kind: 'ok' };
+}
+
+function buildFallbackDataSourceHint(primary, secondary) {
+    const netKinds = new Set(['network', 'timeout']);
+    let detail = 'integrierte Demodaten aktiv.';
+    if (netKinds.has(primary.kind) && netKinds.has(secondary.kind)) {
+        detail = 'Netzwerk-/Verbindungsproblem; integrierte Demodaten aktiv.';
+    } else if (primary.kind === 'server' || secondary.kind === 'server') {
+        detail = 'Serverfehler beim Laden; integrierte Demodaten aktiv.';
+    } else if (secondary.kind === 'json' || secondary.kind === 'format') {
+        detail = 'Fallback-Datei fehlerhaft; integrierte Demodaten aktiv.';
+    }
+    return `Live-Daten nicht verfügbar (1. Primärquelle /api/leads: ${primary.error} · 2. Sekundärquelle ../data/leads.json: ${secondary.error}) – ${detail}`;
 }
 
 async function loadSampleData() {
-    loadTelemetrySessions();
-    loadDiscoveryTelemetry();
+    await loadTelemetrySessions();
+    await loadDiscoveryTelemetry();
     const primary = await fetchLeadsSource('/api/leads');
     if (primary.leads) {
         leadsData = primary.leads;
@@ -479,9 +503,7 @@ async function loadSampleData() {
         render();
         return;
     }
-    setDataSourceHint(
-        `Live-Daten nicht verfügbar (1. Primärquelle /api/leads: ${primary.error} · 2. Sekundärquelle ../data/leads.json: ${secondary.error}) – integrierte Demodaten aktiv.`
-    );
+    setDataSourceHint(buildFallbackDataSourceHint(primary, secondary));
     
     // Fallback sample data representing the exact criteria from the prompt
     leadsData = [
@@ -600,14 +622,16 @@ function updateStats() {
 
 function setCategoryFilter(cat, btn) {
     currentCategory = cat;
-    document.querySelectorAll('.btn-filter').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
+    document.querySelectorAll('.btn-filter[data-filter]').forEach(b => b.classList.remove('active'));
+    if (btn && btn.classList) btn.classList.add('active');
     filterData();
 }
 
 function filterData() {
-    const term = document.getElementById('searchInput').value.toLowerCase();
+    const searchEl = document.getElementById('searchInput');
+    const term = searchEl ? String(searchEl.value || '').toLowerCase() : '';
     const tbody = document.getElementById('tableBody');
+    if (!tbody) return;
     tbody.innerHTML = '';
 
     const filtered = leadsData.filter(l => {
@@ -621,11 +645,15 @@ function filterData() {
 
     filtered.forEach(lead => {
         const tr = document.createElement('tr');
-        
+        const score = Number.isFinite(Number(lead.partnership_intent_score))
+            ? Number(lead.partnership_intent_score)
+            : 0;
+        const safeIdArg = escapeHtml(JSON.stringify(lead.id ?? null));
+
         // Score Pill
         let scoreClass = 'low';
-        if (lead.partnership_intent_score >= 65) scoreClass = 'high';
-        else if (lead.partnership_intent_score >= 35) scoreClass = 'mid';
+        if (score >= 65) scoreClass = 'high';
+        else if (score >= 35) scoreClass = 'mid';
 
         // Badge
         let badgeHtml = '';
@@ -634,7 +662,7 @@ function filterData() {
         else badgeHtml = `<span class="badge red">🔴 Blockiert</span>`;
 
         tr.innerHTML = `
-            <td><span class="score-pill ${scoreClass}">${lead.partnership_intent_score}</span></td>
+            <td><span class="score-pill ${scoreClass}">${score}</span></td>
             <td>${badgeHtml}</td>
             <td><strong>${escapeHtml(lead.creator_name)}</strong></td>
             <td><span style="color:var(--text-muted)">${escapeHtml(lead.platform)}</span></td>
@@ -643,7 +671,7 @@ function filterData() {
                 "${escapeHtml(lead.partnership_statement)}"
             </td>
             <td>
-                <button class="btn-action" onclick="showAuditModal(${lead.id})">🔍 Nachweis</button>
+                <button class="btn-action" onclick="showAuditModal(${safeIdArg})">🔍 Nachweis</button>
             </td>
         `;
         tbody.appendChild(tr);

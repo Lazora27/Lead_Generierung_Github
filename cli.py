@@ -6,6 +6,7 @@ import sys
 import webbrowser
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
+from typing import Any, Dict
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
@@ -164,6 +165,22 @@ def cmd_discover_batch(category: str = "PROP_TRADING", max_queries: int = 3, res
     cmd_master_stats()
 
 
+def _print_truncation_warning(res: Dict[str, Any]) -> None:
+    """Prints a CLI warning when discovery pagination was truncated by max_pages."""
+    telemetry = res.get("telemetry") or {}
+    if not telemetry.get("pagination_truncated"):
+        return
+    platforms = sorted({
+        entry.get("platform", "UNKNOWN")
+        for entry in telemetry.get("truncated_platforms", [])
+        if isinstance(entry, dict)
+    })
+    platform_str = ", ".join(platforms) if platforms else "unbekannt"
+    console.print(
+        f"[yellow]⚠ Pagination-Limit erreicht (gekürzte Plattformen: {platform_str}).[/]"
+    )
+
+
 def cmd_discover_universal(query: str, limit: int = 5):
     console.print(f"[cyan]🚀 Starte Universal Multi-Platform Discovery für: '[bold]{query}[/]' (Limit: {limit} je Plattform)...[/]")
     engine = UniversalDiscoveryEngine()
@@ -173,6 +190,7 @@ def cmd_discover_universal(query: str, limit: int = 5):
         f"Erfasst: {res['raw_results_discovered']} Roh-Kandidaten, {res['new_creators_persisted']} neue Creator, "
         f"{res['contacts_found']} Kontakte, {res['partnership_invitations_found']} Kooperations-Hinweise."
     )
+    _print_truncation_warning(res)
     cmd_master_stats()
 
 
@@ -185,6 +203,7 @@ def cmd_discover_brand_matrix(brands: int = 5, limit: int = 5):
         f"{res['queries_executed']} Abfragen ausgeführt, {res['total_new_creators']} neue Creator, "
         f"{res['total_contacts']} Kontakte erfasst."
     )
+    _print_truncation_warning(res)
     cmd_master_stats()
 
 

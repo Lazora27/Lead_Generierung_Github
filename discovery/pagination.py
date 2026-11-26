@@ -50,7 +50,12 @@ def paginate_search_results(
             else min(max_page_size, limit - len(collected))
         )
         page_num = pages_fetched + 1
-        items, rate_limited = fetch_page(page_num, offset, page_size)
+        result = fetch_page(page_num, offset, page_size)
+        if not isinstance(result, tuple) or len(result) != 2:
+            raise TypeError(
+                f"fetch_page must return a (items, rate_limited) 2-tuple, got {type(result).__name__}"
+            )
+        items, rate_limited = result
         pages_fetched += 1
 
         if rate_limited or not isinstance(items, list) or not items:

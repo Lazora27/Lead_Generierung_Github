@@ -271,6 +271,7 @@ class UniversalDiscoveryEngine:
         brand_queries = self.brand_engine.generate_brand_queries(max_per_brand=2)
         total_discovered = 0
         total_contacts = 0
+        truncated_platforms: List[Dict[str, Any]] = []
         session_id = f"brand_run_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
 
         for bq in brand_queries[:max_brands * 2]:
@@ -282,11 +283,17 @@ class UniversalDiscoveryEngine:
             )
             total_discovered += res["new_creators_persisted"]
             total_contacts += res["contacts_found"]
+            for entry in res.get("telemetry", {}).get("truncated_platforms", []):
+                truncated_platforms.append({**entry, "query": q_str})
             time.sleep(1.0)  # Safe inter-query pacing
 
         return {
             "session_id": session_id,
             "queries_executed": min(len(brand_queries), max_brands * 2),
             "total_new_creators": total_discovered,
-            "total_contacts": total_contacts
+            "total_contacts": total_contacts,
+            "telemetry": {
+                "pagination_truncated": len(truncated_platforms) > 0,
+                "truncated_platforms": truncated_platforms,
+            },
         }

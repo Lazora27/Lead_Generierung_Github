@@ -160,12 +160,14 @@ class MasterExporter:
     def export_telemetry_json(self, output_path: Optional[Path] = None) -> Optional[Path]:
         """
         Exports persisted discovery telemetry (including pagination_truncated and truncated_platforms) to JSON.
-        Returns None if no runtime telemetry has been persisted yet.
+        Removes any stale target file and returns None if no runtime telemetry has been persisted yet.
         """
+        target_path = output_path or (self.exports_dir / "discovery_telemetry.json")
         telemetry = self.repo.get_latest_discovery_telemetry()
         if telemetry is None:
+            if target_path.exists():
+                target_path.unlink()
             return None
-        target_path = output_path or (self.exports_dir / "discovery_telemetry.json")
         target_path.parent.mkdir(parents=True, exist_ok=True)
         with open(target_path, "w", encoding="utf-8") as f:
             json.dump(telemetry, f, indent=2, ensure_ascii=False)

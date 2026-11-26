@@ -373,11 +373,11 @@ class MasterLeadRepository:
         payload = {
             "session_id": session_id,
             "pagination_truncated": bool(telemetry.get("pagination_truncated", False)),
-            "truncated_platforms": list(telemetry.get("truncated_platforms", [])),
+            "truncated_platforms": list(telemetry.get("truncated_platforms") or []),
             **{
                 k: v
                 for k, v in telemetry.items()
-                if k not in {"pagination_truncated", "truncated_platforms"}
+                if k not in {"session_id", "pagination_truncated", "truncated_platforms"}
             },
         }
         self.save_checkpoint(

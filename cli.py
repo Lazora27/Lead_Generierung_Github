@@ -172,10 +172,10 @@ def _print_truncation_warning(res: Dict[str, Any]) -> None:
         return
     entries = [
         entry
-        for entry in telemetry.get("truncated_platforms", [])
+        for entry in (telemetry.get("truncated_platforms") or [])
         if isinstance(entry, dict)
     ]
-    platforms = sorted({entry.get("platform", "UNKNOWN") for entry in entries})
+    platforms = sorted({entry.get("platform") or "UNKNOWN" for entry in entries})
     platform_str = ", ".join(platforms) if platforms else "unbekannt"
     detail_parts = []
     for entry in entries:
@@ -187,7 +187,7 @@ def _print_truncation_warning(res: Dict[str, Any]) -> None:
         if entry.get("collected") is not None:
             meta.append(f"collected={entry['collected']}")
         if meta:
-            detail_parts.append(f"{entry.get('platform', 'UNKNOWN')} ({', '.join(meta)})")
+            detail_parts.append(f"{entry.get('platform') or 'UNKNOWN'} ({', '.join(meta)})")
     detail_str = f" — Details: {'; '.join(detail_parts)}" if detail_parts else ""
     console.print(
         f"[yellow]⚠ Pagination-Limit erreicht ({len(entries)} gekürzt; gekürzte Plattformen: {platform_str}){detail_str}.[/]"

@@ -8,9 +8,10 @@ import uuid
 import re
 import urllib.request
 import urllib.parse
+import urllib.error
 import json
 import logging
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Callable, Tuple
 from bs4 import BeautifulSoup
 
 from core.models_master import (
@@ -42,45 +43,116 @@ class MastodonDiscoveryAdapter:
     """
 
     DEFAULT_INSTANCE = "https://mastodon.social"
+    MAX_PAGE_LIMIT = 40
 
-    def __init__(self, repo: Optional[MasterLeadRepository] = None, instance_url: str = DEFAULT_INSTANCE):
+    def __init__(
+        self,
+        repo: Optional[MasterLeadRepository] = None,
+        instance_url: str = DEFAULT_INSTANCE,
+        http_get: Optional[Callable[[str, Dict[str, str]], Dict[str, Any]]] = None,
+    ):
         self.repo = repo or MasterLeadRepository()
         self.scorer = PartnershipIntentScorer()
         self.instance_url = instance_url.rstrip("/")
+        self.http_get = http_get
 
     @staticmethod
     def _strip_html(html_text: str) -> str:
         """Converts Mastodon HTML bio/field values into clean plain text."""
-        if not html_text:
+        if not html_text or not isinstance(html_text, str):
             return ""
         soup = BeautifulSoup(html_text, "html.parser")
         return soup.get_text(separator=" ", strip=True)
 
+    @staticmethod
+    def _as_int(value: Any, default: int = 0) -> int:
+        """Safely coerces Mastodon numeric fields to int."""
+        if value is None or isinstance(value, bool):
+            return default
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return default
+
+    def _get_json(self, url: str, headers: Dict[str, str]) -> Tuple[Optional[Dict[str, Any]], bool]:
+        """
+        Executes a JSON GET request. Returns (payload, rate_limited).
+        Stops immediately on HTTP 429 rate limits without retrying.
+        """
+        try:
+            if self.http_get is not None:
+                data = self.http_get(url, headers)
+            else:
+                req = urllib.request.Request(url, headers=headers)
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    if resp.status != 200:
+                        return None, False
+                    data = json.loads(resp.read().decode("utf-8"))
+            if isinstance(data, dict):
+                return data, False
+            logger.warning("Unexpected non-object JSON payload from Mastodon search.")
+            return None, False
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                retry_after = e.headers.get("Retry-After") if e.headers else None
+                logger.warning(f"Mastodon rate limit (HTTP 429, Retry-After={retry_after}). Stopping.")
+                return None, True
+            logger.error(f"Mastodon HTTP error {e.code}: {e}")
+            return None, False
+        except Exception as e:
+            logger.error(f"Error querying Mastodon search: {e}")
+            return None, False
+
     def search_accounts(self, query: str, limit: int = 15) -> List[Dict[str, Any]]:
         """
-        Queries Mastodon public v2 search endpoint for matching creator accounts.
+        Queries Mastodon public v2 search endpoint for matching creator accounts,
+        paginating via `offset` when limit > 40 and stopping cleanly on rate limits.
         """
-        params = {
-            "q": query,
-            "type": "accounts",
-            "limit": min(max(limit, 1), 40)
-        }
-        url = f"{self.instance_url}/api/v2/search?{urllib.parse.urlencode(params)}"
+        if limit <= 0:
+            return []
+
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) OmniLeadResearch/1.0",
             "Accept": "application/json"
         }
-        req = urllib.request.Request(url, headers=headers)
+        collected: List[Dict[str, Any]] = []
+        seen_ids = set()
+        offset = 0
 
-        try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                if resp.status == 200:
-                    data = json.loads(resp.read().decode("utf-8"))
-                    return data.get("accounts", [])
-        except Exception as e:
-            logger.error(f"Error querying Mastodon search for '{query}': {e}")
+        while len(collected) < limit:
+            page_limit = min(self.MAX_PAGE_LIMIT, limit - len(collected))
+            params: Dict[str, Any] = {
+                "q": query,
+                "type": "accounts",
+                "limit": page_limit,
+            }
+            if offset > 0:
+                params["offset"] = offset
+            url = f"{self.instance_url}/api/v2/search?{urllib.parse.urlencode(params)}"
+            data, rate_limited = self._get_json(url, headers)
+            if rate_limited or data is None:
+                break
 
-        return []
+            accounts = data.get("accounts")
+            if not isinstance(accounts, list) or not accounts:
+                break
+
+            for acc in accounts:
+                if not isinstance(acc, dict):
+                    continue
+                acc_id = acc.get("id")
+                if acc_id is not None:
+                    key = str(acc_id)
+                    if key in seen_ids:
+                        continue
+                    seen_ids.add(key)
+                collected.append(acc)
+
+            if len(accounts) < page_limit:
+                break
+            offset += len(accounts)
+
+        return collected[:limit]
 
     @staticmethod
     def _as_bool(value: Any) -> bool:
@@ -105,19 +177,21 @@ class MastodonDiscoveryAdapter:
         if cls._as_bool(account_data.get("bot")) or cls._as_bool(account_data.get("group")):
             return True
 
-        acct = (account_data.get("acct") or account_data.get("username") or "").strip().lower()
+        raw_acct = account_data.get("acct") or account_data.get("username") or ""
+        acct = raw_acct.strip().lower() if isinstance(raw_acct, str) else ""
         local_handle = acct.lstrip("@").split("@", 1)[0]
         if local_handle and re.search(
-            r'(?:^|[_\-.])bot(?:$|[_\-.0-9])|(?:news|price|alert|feed|rss|crypto|btc|eth|stock|market|auto|trading)bot$',
+            r'(?:^|[_\-.]|(?:news|price|alert|feed|rss|crypto|btc|eth|stock|market|auto|trading))bot(?:$|[_\-.0-9])',
             local_handle,
         ):
             return True
 
-        display_name = (account_data.get("display_name") or "").strip().lower()
+        raw_display_name = account_data.get("display_name") or ""
+        display_name = raw_display_name.strip().lower() if isinstance(raw_display_name, str) else ""
         if display_name and re.search(r'\bbot\b', display_name):
             return True
 
-        bio_lower = combined_bio.lower()
+        bio_lower = combined_bio.lower() if isinstance(combined_bio, str) else ""
         if bio_lower and re.search(
             r'\b(automated (?:account|bot|feed|posts?|alerts?)|this is a bot|i am a bot|'
             r'bot account|unofficial bot|rss (?:feed|bot)|mirror bot|auto[- ]?posted)\b',
@@ -137,25 +211,40 @@ class MastodonDiscoveryAdapter:
         Transforms a raw Mastodon account JSON object into a FullCreatorProfileBundle.
         Filters out automated bot/group accounts by default to reduce lead noise.
         """
+        if not isinstance(account_data, dict):
+            return None
+
         if skip_bots and (
             self._as_bool(account_data.get("bot")) or self._as_bool(account_data.get("group"))
         ):
             return None
 
-        native_id = str(account_data.get("id") or "")
-        acct = account_data.get("acct") or account_data.get("username") or ""
+        raw_id = account_data.get("id")
+        native_id = str(raw_id).strip() if raw_id is not None and not isinstance(raw_id, bool) else ""
+        raw_acct = account_data.get("acct") if isinstance(account_data.get("acct"), str) else account_data.get("username")
+        acct = raw_acct.strip() if isinstance(raw_acct, str) else ""
         if not native_id or not acct:
             return None
 
-        display_name = account_data.get("display_name") or acct
-        canonical_url = account_data.get("url") or f"{self.instance_url}/@{acct}"
-        avatar_url = account_data.get("avatar")
-        followers = int(account_data.get("followers_count") or 0)
+        raw_display = account_data.get("display_name")
+        display_name = raw_display if isinstance(raw_display, str) and raw_display else acct
+        raw_url = account_data.get("url")
+        canonical_url = raw_url.strip() if isinstance(raw_url, str) and raw_url.strip() else f"{self.instance_url}/@{acct}"
+        raw_avatar = account_data.get("avatar")
+        avatar_url = raw_avatar.strip() if isinstance(raw_avatar, str) and raw_avatar.strip() else None
+        followers = self._as_int(account_data.get("followers_count"), default=0)
+        statuses_count = (
+            self._as_int(account_data.get("statuses_count"), default=0)
+            if account_data.get("statuses_count") is not None
+            else None
+        )
 
         note_text = self._strip_html(account_data.get("note") or "")
+        raw_fields = account_data.get("fields")
+        fields_list = [f for f in raw_fields if isinstance(f, dict)] if isinstance(raw_fields, list) else []
         fields_parts: List[str] = []
-        for field in account_data.get("fields") or []:
-            f_name = (field.get("name") or "").strip()
+        for field in fields_list:
+            f_name = (field.get("name") or "").strip() if isinstance(field.get("name"), str) else ""
             f_val = self._strip_html(field.get("value") or "")
             if f_name or f_val:
                 fields_parts.append(f"{f_name}: {f_val}".strip(": "))
@@ -188,7 +277,7 @@ class MastodonDiscoveryAdapter:
             handle=f"@{acct.lstrip('@')}",
             canonical_url=canonical_url,
             avatar_url=avatar_url,
-            verified_badge=any(bool(f.get("verified_at")) for f in (account_data.get("fields") or []))
+            verified_badge=any(bool(f.get("verified_at")) for f in fields_list)
         )
 
         reach_grade = (
@@ -198,7 +287,7 @@ class MastodonDiscoveryAdapter:
         perf = PerformanceSnapshotRecord(
             account_id=account_id,
             follower_count=followers,
-            total_content_count=account_data.get("statuses_count"),
+            total_content_count=statuses_count,
             audience_reach_grade=reach_grade
         )
 
@@ -224,15 +313,15 @@ class MastodonDiscoveryAdapter:
 
         # Partnership Intent Scoring
         intent_res = self.scorer.score_text(combined_bio, detected_email=primary_email)
-        statement, proof_snippet = TextAnalyzer.extract_statement_and_proof(combined_bio)
+        statement, proof_snippet = TextAnalyzer.extract_normalized_statement_and_proof(combined_bio)
         invitation = None
         if intent_res["intent_score"] > 0:
             invitation = PartnershipInvitationRecord(
                 creator_id=creator_id,
                 account_id=account_id,
                 partnership_intent_detected=True,
-                invitation_statement=statement[:250],
-                proof_snippet=proof_snippet[:300],
+                invitation_statement=statement,
+                proof_snippet=proof_snippet,
                 source_url=canonical_url,
                 partnership_type="Research & Content Collaboration",
                 partnership_intent_score=intent_res["intent_score"],

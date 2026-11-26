@@ -243,15 +243,18 @@ class PodcastDiscoveryAdapter:
         # 5. Partnership Intent Scoring
         combined_text = f"{description} {podcast_name} {artist_name}"
         intent_res = self.scorer.score_text(combined_text, detected_email=primary_creator_email)
-        statement, proof_snippet = TextAnalyzer.extract_statement_and_proof(description or combined_text)
+        statement, proof_snippet = TextAnalyzer.extract_normalized_statement_and_proof(
+            description or combined_text,
+            strip_html=True,
+        )
         invitation = None
         if intent_res["intent_score"] > 0:
             invitation = PartnershipInvitationRecord(
                 creator_id=creator_id,
                 account_id=account_id,
                 partnership_intent_detected=True,
-                invitation_statement=statement[:250],
-                proof_snippet=proof_snippet[:300],
+                invitation_statement=statement,
+                proof_snippet=proof_snippet,
                 source_url=view_url,
                 partnership_type="Podcast Sponsorship / Guest Interview",
                 partnership_intent_score=intent_res["intent_score"],

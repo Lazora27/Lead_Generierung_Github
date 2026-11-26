@@ -150,15 +150,15 @@ class SubstackDiscoveryAdapter:
 
         # 5. Partnership Intent Scoring
         intent_res = self.scorer.score_text(bio, detected_email=primary_email)
-        statement, proof_snippet = TextAnalyzer.extract_statement_and_proof(bio)
+        statement, proof_snippet = TextAnalyzer.extract_normalized_statement_and_proof(bio)
         invitation = None
         if intent_res["intent_score"] > 0:
             invitation = PartnershipInvitationRecord(
                 creator_id=creator_id,
                 account_id=account_id,
                 partnership_intent_detected=True,
-                invitation_statement=statement[:250],
-                proof_snippet=proof_snippet[:300],
+                invitation_statement=statement,
+                proof_snippet=proof_snippet,
                 source_url=canonical_url,
                 partnership_type="Newsletter Content Collaboration",
                 partnership_intent_score=intent_res["intent_score"],

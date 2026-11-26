@@ -16,6 +16,7 @@ def paginate_search_results(
     fetch_page: Callable[[int, int, int], Tuple[Optional[List[Any]], bool]],
     item_key: Optional[Callable[[Dict[str, Any]], Optional[str]]] = None,
     page_based: bool = False,
+    on_truncated: Optional[Callable[[int, int, int], None]] = None,
 ) -> List[Dict[str, Any]]:
     """
     Collects up to `limit` unique dict items across paginated API calls.
@@ -25,6 +26,8 @@ def paginate_search_results(
     When `page_based` is True, `page_size` stays constant across requests
     (capped at `min(max_page_size, limit)`) so page-indexed APIs do not
     shift their `(page - 1) * page_size` window on the final page.
+    If `on_truncated` is provided and `max_pages` truncates results before
+    reaching `limit`, it is called with `(max_pages, limit, len(collected))`.
     """
     if limit <= 0:
         return []
@@ -38,11 +41,14 @@ def paginate_search_results(
     offset = 0
     pages_fetched = 0
     stopped_early = False
-    if page_based:
-        fixed_page_size = min(max_page_size, limit)
+    fixed_page_size: Optional[int] = min(max_page_size, limit) if page_based else None
 
     while len(collected) < limit and pages_fetched < max_pages:
-        page_size = fixed_page_size if page_based else min(max_page_size, limit - len(collected))
+        page_size = (
+            fixed_page_size
+            if fixed_page_size is not None
+            else min(max_page_size, limit - len(collected))
+        )
         page_num = pages_fetched + 1
         items, rate_limited = fetch_page(page_num, offset, page_size)
         pages_fetched += 1
@@ -76,5 +82,7 @@ def paginate_search_results(
             limit,
             len(collected),
         )
+        if on_truncated is not None:
+            on_truncated(max_pages, limit, len(collected))
 
     return collected[:limit]

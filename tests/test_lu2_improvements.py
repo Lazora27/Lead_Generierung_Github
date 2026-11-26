@@ -36,10 +36,19 @@ from scrapers.text_analyzer import TextAnalyzer
         ({"acct": "feed-bot.de"}, "", True),
         ({"acct": "bot"}, "", True),
         ({"username": "cryptobot"}, "", True),
+        ({"acct": "scalpbot"}, "", True),
+        ({"acct": "fxbot"}, "", True),
+        ({"acct": "arbbot"}, "", True),
+        ({"acct": "quantbot_eu"}, "", True),
+        ({"acct": "signalbot@mastodon.social"}, "", True),
+        ({"acct": "copybot"}, "", True),
+        ({"acct": "pipbot99"}, "", True),
         # Legitimate human/brand handles containing "bot" substring
         ({"acct": "quant_robotics"}, "", False),
         ({"acct": "bottom_fisher"}, "", False),
         ({"acct": "abbott_finance"}, "", False),
+        ({"acct": "john_cabot"}, "", False),
+        ({"acct": "talbot_capital"}, "", False),
         ({"acct": "algo_marcus@mastodon.social"}, "", False),
         ({"acct": "nicole_markets"}, "", False),
         # Explicit API flags (bool, string, int)
@@ -336,3 +345,40 @@ def test_mastodon_and_github_malformed_types_and_pagination_dedup(tmp_path: Path
     assert g_bundle.creator.canonical_name == "quantdev"
     assert g_bundle.account.canonical_url == "https://github.com/quantdev"
     assert g_bundle.account.avatar_url is None
+
+
+def test_mastodon_search_stops_when_page_has_no_new_accounts(tmp_path: Path):
+    repo = MasterLeadRepository(db_path=tmp_path / "mstdn_loop.db")
+    calls = []
+    duplicate_page = [
+        {"id": str(i), "acct": f"dup_{i}", "note": "Futures"}
+        for i in range(40)
+    ]
+
+    def fake_http_get(url: str, _headers: dict):
+        calls.append(url)
+        # Every page returns the exact same 40 accounts (len == page_limit)
+        return {"accounts": duplicate_page}
+
+    adapter = MastodonDiscoveryAdapter(repo=repo, http_get=fake_http_get)
+    accounts = adapter.search_accounts("futures", limit=100)
+    assert len(accounts) == 40
+    # Page 1 collects 40 new accounts; Page 2 has 0 new accounts -> breaks immediately
+    assert len(calls) == 2
+
+
+def test_github_403_with_remaining_quota_is_not_treated_as_rate_limit(tmp_path: Path):
+    repo = MasterLeadRepository(db_path=tmp_path / "gh_403.db")
+
+    def fake_gh_get(url: str, _headers: dict):
+        raise urllib.error.HTTPError(
+            url=url,
+            code=403,
+            msg="Forbidden",
+            hdrs={"X-RateLimit-Remaining": "1"},
+            fp=io.BytesIO(b""),
+        )
+
+    adapter = GitHubDiscoveryAdapter(repo=repo, http_get=fake_gh_get)
+    assert adapter.search_quant_repositories("quant", limit=10) == []
+    assert adapter._last_rate_limited is False

@@ -44,6 +44,14 @@ class MastodonDiscoveryAdapter:
 
     DEFAULT_INSTANCE = "https://mastodon.social"
     MAX_PAGE_LIMIT = 40
+    MAX_SEARCH_PAGES = 25
+    _BOT_HANDLE_RE = re.compile(
+        r"(?:^|[_\-.]|(?:news|price|alert|feed|rss|crypto|btc|eth|stock|market|auto|trading|"
+        r"trade|fx|forex|pip|signal|copy|arb|scalp|quant|algo|fin|ticker|whale|chart|defi|"
+        r"yield|option|options|future|futures|etf|macro|earnings|sec|filing|insider|quote|"
+        r"index|vol|grid|dca|mev|snipe|sniper|mirror|repost|summary|digest|info|status))"
+        r"bot(?:$|[_\-.0-9])"
+    )
 
     def __init__(
         self,
@@ -118,8 +126,9 @@ class MastodonDiscoveryAdapter:
         collected: List[Dict[str, Any]] = []
         seen_ids = set()
         offset = 0
+        pages_fetched = 0
 
-        while len(collected) < limit:
+        while len(collected) < limit and pages_fetched < self.MAX_SEARCH_PAGES:
             page_limit = min(self.MAX_PAGE_LIMIT, limit - len(collected))
             params: Dict[str, Any] = {
                 "q": query,
@@ -130,6 +139,7 @@ class MastodonDiscoveryAdapter:
                 params["offset"] = offset
             url = f"{self.instance_url}/api/v2/search?{urllib.parse.urlencode(params)}"
             data, rate_limited = self._get_json(url, headers)
+            pages_fetched += 1
             if rate_limited or data is None:
                 break
 
@@ -137,6 +147,7 @@ class MastodonDiscoveryAdapter:
             if not isinstance(accounts, list) or not accounts:
                 break
 
+            new_count = 0
             for acc in accounts:
                 if not isinstance(acc, dict):
                     continue
@@ -147,8 +158,9 @@ class MastodonDiscoveryAdapter:
                         continue
                     seen_ids.add(key)
                 collected.append(acc)
+                new_count += 1
 
-            if len(accounts) < page_limit:
+            if new_count == 0 or len(accounts) < page_limit:
                 break
             offset += len(accounts)
 
@@ -180,10 +192,7 @@ class MastodonDiscoveryAdapter:
         raw_acct = account_data.get("acct") or account_data.get("username") or ""
         acct = raw_acct.strip().lower() if isinstance(raw_acct, str) else ""
         local_handle = acct.lstrip("@").split("@", 1)[0]
-        if local_handle and re.search(
-            r'(?:^|[_\-.]|(?:news|price|alert|feed|rss|crypto|btc|eth|stock|market|auto|trading))bot(?:$|[_\-.0-9])',
-            local_handle,
-        ):
+        if local_handle and cls._BOT_HANDLE_RE.search(local_handle):
             return True
 
         raw_display_name = account_data.get("display_name") or ""

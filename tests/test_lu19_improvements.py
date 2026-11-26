@@ -400,99 +400,100 @@ def test_cmd_serve_playwright_hidden_visibility_inert_and_tab_mutations(monkeypa
     try:
         with sync_api.sync_playwright() as p:
             browser = _launch_chromium(p)
-            page = browser.new_page()
-            page.goto(f"{base_url}/dashboard.html", wait_until="networkidle")
+            try:
+                page = browser.new_page()
+                page.goto(f"{base_url}/dashboard.html", wait_until="networkidle")
 
-            page.locator("#tableBody button.btn-action").first.click()
-            page.locator("#auditModal").wait_for(state="visible")
+                page.locator("#tableBody button.btn-action").first.click()
+                page.locator("#auditModal").wait_for(state="visible")
 
-            # Insert ancestors with display:none, visibility:hidden, [hidden], and [inert]
-            focusable_ids = page.evaluate("""() => {
-                const body = document.getElementById('modalBody');
+                # Insert ancestors with display:none, visibility:hidden, [hidden], and [inert]
+                focusable_ids = page.evaluate("""() => {
+                    const body = document.getElementById('modalBody');
 
-                const dispNoneWrap = document.createElement('div');
-                dispNoneWrap.style.display = 'none';
-                const dispNoneBtn = document.createElement('button');
-                dispNoneBtn.id = 'dispNoneBtn';
-                dispNoneBtn.textContent = 'Display None';
-                dispNoneWrap.appendChild(dispNoneBtn);
-                body.appendChild(dispNoneWrap);
+                    const dispNoneWrap = document.createElement('div');
+                    dispNoneWrap.style.display = 'none';
+                    const dispNoneBtn = document.createElement('button');
+                    dispNoneBtn.id = 'dispNoneBtn';
+                    dispNoneBtn.textContent = 'Display None';
+                    dispNoneWrap.appendChild(dispNoneBtn);
+                    body.appendChild(dispNoneWrap);
 
-                const visHiddenWrap = document.createElement('div');
-                visHiddenWrap.style.visibility = 'hidden';
-                const visHiddenBtn = document.createElement('button');
-                visHiddenBtn.id = 'visHiddenBtn';
-                visHiddenBtn.textContent = 'Visibility Hidden';
-                visHiddenWrap.appendChild(visHiddenBtn);
-                body.appendChild(visHiddenWrap);
+                    const visHiddenWrap = document.createElement('div');
+                    visHiddenWrap.style.visibility = 'hidden';
+                    const visHiddenBtn = document.createElement('button');
+                    visHiddenBtn.id = 'visHiddenBtn';
+                    visHiddenBtn.textContent = 'Visibility Hidden';
+                    visHiddenWrap.appendChild(visHiddenBtn);
+                    body.appendChild(visHiddenWrap);
 
-                const hiddenAttrWrap = document.createElement('div');
-                hiddenAttrWrap.hidden = true;
-                const hiddenAttrBtn = document.createElement('button');
-                hiddenAttrBtn.id = 'hiddenAttrBtn';
-                hiddenAttrBtn.textContent = 'Hidden Attr';
-                hiddenAttrWrap.appendChild(hiddenAttrBtn);
-                body.appendChild(hiddenAttrWrap);
+                    const hiddenAttrWrap = document.createElement('div');
+                    hiddenAttrWrap.hidden = true;
+                    const hiddenAttrBtn = document.createElement('button');
+                    hiddenAttrBtn.id = 'hiddenAttrBtn';
+                    hiddenAttrBtn.textContent = 'Hidden Attr';
+                    hiddenAttrWrap.appendChild(hiddenAttrBtn);
+                    body.appendChild(hiddenAttrWrap);
 
-                const inertWrap = document.createElement('div');
-                inertWrap.setAttribute('inert', '');
-                const inertSub = document.createElement('div');
-                const inertBtn = document.createElement('button');
-                inertBtn.id = 'inertBtn';
-                inertBtn.textContent = 'Inert';
-                inertSub.appendChild(inertBtn);
-                inertWrap.appendChild(inertSub);
-                body.appendChild(inertWrap);
+                    const inertWrap = document.createElement('div');
+                    inertWrap.setAttribute('inert', '');
+                    const inertSub = document.createElement('div');
+                    const inertBtn = document.createElement('button');
+                    inertBtn.id = 'inertBtn';
+                    inertBtn.textContent = 'Inert';
+                    inertSub.appendChild(inertBtn);
+                    inertWrap.appendChild(inertSub);
+                    body.appendChild(inertWrap);
 
-                const visibleBtn = document.createElement('button');
-                visibleBtn.id = 'visibleAfterInertBtn';
-                visibleBtn.textContent = 'Visible';
-                body.appendChild(visibleBtn);
+                    const visibleBtn = document.createElement('button');
+                    visibleBtn.id = 'visibleAfterInertBtn';
+                    visibleBtn.textContent = 'Visible';
+                    body.appendChild(visibleBtn);
 
-                return getModalFocusableElements(document.getElementById('auditModal'))
-                    .map(el => el.id || el.className || el.tagName);
-            }""")
+                    return getModalFocusableElements(document.getElementById('auditModal'))
+                        .map(el => el.id || el.className || el.tagName);
+                }""")
 
-            assert focusable_ids == ["modal-close", "A", "visibleAfterInertBtn"]
+                assert focusable_ids == ["modal-close", "A", "visibleAfterInertBtn"]
 
-            # Tab 1: modal-close -> source link (A)
-            page.keyboard.press("Tab")
-            assert page.evaluate("document.activeElement?.tagName === 'A'") is True
+                # Tab 1: modal-close -> source link (A)
+                page.keyboard.press("Tab")
+                assert page.evaluate("document.activeElement?.tagName === 'A'") is True
 
-            # Mutate DOM between Tab 1 and Tab 2: insert dynMidBtn before visibleAfterInertBtn
-            page.evaluate("""() => {
-                const body = document.getElementById('modalBody');
-                const visibleBtn = document.getElementById('visibleAfterInertBtn');
-                const dynMidBtn = document.createElement('button');
-                dynMidBtn.id = 'dynMidBtn';
-                dynMidBtn.textContent = 'Dynamic Mid';
-                body.insertBefore(dynMidBtn, visibleBtn);
-            }""")
+                # Mutate DOM between Tab 1 and Tab 2: insert dynMidBtn before visibleAfterInertBtn
+                page.evaluate("""() => {
+                    const body = document.getElementById('modalBody');
+                    const visibleBtn = document.getElementById('visibleAfterInertBtn');
+                    const dynMidBtn = document.createElement('button');
+                    dynMidBtn.id = 'dynMidBtn';
+                    dynMidBtn.textContent = 'Dynamic Mid';
+                    body.insertBefore(dynMidBtn, visibleBtn);
+                }""")
 
-            # Tab 2: A -> dynMidBtn
-            page.keyboard.press("Tab")
-            assert page.evaluate("document.activeElement?.id === 'dynMidBtn'") is True
+                # Tab 2: A -> dynMidBtn
+                page.keyboard.press("Tab")
+                assert page.evaluate("document.activeElement?.id === 'dynMidBtn'") is True
 
-            # Mutate DOM between Tab 2 and Tab 3: hide visibleAfterInertBtn via display:none
-            page.evaluate("""() => {
-                document.getElementById('visibleAfterInertBtn').style.display = 'none';
-            }""")
+                # Mutate DOM between Tab 2 and Tab 3: hide visibleAfterInertBtn via display:none
+                page.evaluate("""() => {
+                    document.getElementById('visibleAfterInertBtn').style.display = 'none';
+                }""")
 
-            # Tab 3: dynMidBtn is now last focusable -> wraps cleanly to .modal-close
-            page.keyboard.press("Tab")
-            assert page.evaluate("document.activeElement?.classList.contains('modal-close')") is True
+                # Tab 3: dynMidBtn is now last focusable -> wraps cleanly to .modal-close
+                page.keyboard.press("Tab")
+                assert page.evaluate("document.activeElement?.classList.contains('modal-close')") is True
 
-            # Mutate DOM before Shift+Tab: restore visibleAfterInertBtn and mark dynMidBtn inert
-            page.evaluate("""() => {
-                document.getElementById('visibleAfterInertBtn').style.display = 'inline-block';
-                document.getElementById('dynMidBtn').setAttribute('inert', '');
-            }""")
+                # Mutate DOM before Shift+Tab: restore visibleAfterInertBtn and mark dynMidBtn inert
+                page.evaluate("""() => {
+                    document.getElementById('visibleAfterInertBtn').style.display = 'inline-block';
+                    document.getElementById('dynMidBtn').setAttribute('inert', '');
+                }""")
 
-            # Shift+Tab from .modal-close wraps to visibleAfterInertBtn (skipping inert dynMidBtn)
-            page.keyboard.press("Shift+Tab")
-            assert page.evaluate("document.activeElement?.id === 'visibleAfterInertBtn'") is True
-
-            browser.close()
+                # Shift+Tab from .modal-close wraps to visibleAfterInertBtn (skipping inert dynMidBtn)
+                page.keyboard.press("Shift+Tab")
+                assert page.evaluate("document.activeElement?.id === 'visibleAfterInertBtn'") is True
+            finally:
+                browser.close()
     finally:
         srv.shutdown()
         thread.join(timeout=5)

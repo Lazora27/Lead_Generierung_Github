@@ -769,7 +769,7 @@ function getModalFocusableElements(modal) {
             if (cur.hidden || cur.inert) return false;
             if (typeof getComputedStyle === 'function' && typeof Element !== 'undefined' && cur instanceof Element) {
                 const style = getComputedStyle(cur);
-                if (style.display === 'none' || style.visibility === 'hidden') return false;
+                if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return false;
             }
             cur = cur.parentElement;
         }

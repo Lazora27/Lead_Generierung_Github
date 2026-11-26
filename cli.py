@@ -466,6 +466,16 @@ def create_dashboard_handler(
     return Handler
 
 
+def _resolve_server_port(server: Any, default_port: int) -> int:
+    """Extracts a valid integer port from server.server_address, falling back to default_port."""
+    addr = getattr(server, "server_address", None)
+    if isinstance(addr, (tuple, list)) and len(addr) >= 2:
+        candidate = addr[1]
+        if isinstance(candidate, int) and not isinstance(candidate, bool) and candidate > 0:
+            return candidate
+    return default_port
+
+
 def cmd_serve(port: int = 8088, open_browser: bool = True, server_factory=HTTPServer):
     cmd_export()
     ui_dir = Path(__file__).parent / "ui"
@@ -476,7 +486,7 @@ def cmd_serve(port: int = 8088, open_browser: bool = True, server_factory=HTTPSe
     )
 
     server = server_factory(("127.0.0.1", port), handler_cls)
-    actual_port = server.server_address[1] if hasattr(server, "server_address") else port
+    actual_port = _resolve_server_port(server, port)
     url = f"http://127.0.0.1:{actual_port}/dashboard.html"
     console.print(f"[bold green]🚀 Dashboard gestartet auf {url}[/]")
     console.print("[dim]Drücke Strg+C zum Beenden.[/]")
@@ -486,6 +496,9 @@ def cmd_serve(port: int = 8088, open_browser: bool = True, server_factory=HTTPSe
         server.serve_forever()
     except KeyboardInterrupt:
         console.print("\n[yellow]Dashboard beendet.[/]")
+    finally:
+        if hasattr(server, "server_close"):
+            server.server_close()
 
 
 def main():

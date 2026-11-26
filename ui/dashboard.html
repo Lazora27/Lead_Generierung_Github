@@ -250,6 +250,7 @@
     </div>
 
     <div id="truncationBanner" style="display:none; margin-bottom:16px; padding:12px 16px; border-radius:10px; border:1px solid rgba(245, 158, 11, 0.4); background:rgba(245, 158, 11, 0.12); color:#fbbf24; font-size:13px;"></div>
+    <div id="dataSourceHint" role="status" aria-live="polite" style="display:none; margin-bottom:16px; padding:10px 14px; border-radius:10px; border:1px solid rgba(56, 189, 248, 0.35); background:rgba(56, 189, 248, 0.1); color:#7dd3fc; font-size:13px;"></div>
 
     <div class="controls">
         <div class="search-box">
@@ -310,38 +311,74 @@ function setTelemetrySessionHint(message) {
     }
 }
 
+function setDataSourceHint(message) {
+    const hint = document.getElementById('dataSourceHint');
+    if (!hint) return;
+    if (message) {
+        hint.textContent = message;
+        hint.style.display = 'block';
+    } else {
+        hint.textContent = '';
+        hint.style.display = 'none';
+    }
+}
+
 async function loadTelemetrySessions() {
     const select = document.getElementById('telemetrySessionSelect');
     if (!select) return;
+    let res;
     try {
-        const res = await fetch('/api/telemetry/sessions');
-        if (!res || !res.ok) {
-            setTelemetrySessionHint('Sessions nicht verfügbar (Fallback-Modus)');
-            return;
-        }
-        const data = await res.json();
-        if (!data || typeof data !== 'object') {
-            setTelemetrySessionHint('Sessions konnten nicht gelesen werden');
-            return;
-        }
-        const sessions = Array.isArray(data.sessions) ? data.sessions : [];
-        const previousValue = select.value || '';
-        select.innerHTML = '';
-        const defaultOpt = document.createElement('option');
-        defaultOpt.value = '';
-        defaultOpt.textContent = 'Aktuellste Session';
-        select.appendChild(defaultOpt);
-        for (const sid of sessions) {
-            if (typeof sid !== 'string' || !sid) continue;
-            const opt = document.createElement('option');
-            opt.value = sid;
-            opt.textContent = sid;
-            select.appendChild(opt);
-        }
-        select.value = sessions.includes(previousValue) ? previousValue : '';
-        setTelemetrySessionHint('');
+        res = await fetch('/api/telemetry/sessions');
     } catch (e) {
         setTelemetrySessionHint('Sessions nicht verfügbar (Offline-Modus)');
+        return;
+    }
+    if (!res) {
+        setTelemetrySessionHint('Sessions nicht verfügbar (Keine Server-Antwort)');
+        return;
+    }
+    if (!res.ok) {
+        if (res.status === 404) {
+            setTelemetrySessionHint('Sessions-Endpunkt nicht verfügbar (404 · statischer Modus)');
+        } else if (typeof res.status === 'number' && res.status >= 500) {
+            setTelemetrySessionHint(`Sessions-Abruf fehlgeschlagen (Serverfehler HTTP ${res.status})`);
+        } else if (typeof res.status === 'number') {
+            setTelemetrySessionHint(`Sessions nicht verfügbar (HTTP ${res.status})`);
+        } else {
+            setTelemetrySessionHint('Sessions nicht verfügbar (Fallback-Modus)');
+        }
+        return;
+    }
+    let data;
+    try {
+        data = await res.json();
+    } catch (e) {
+        setTelemetrySessionHint('Sessions-Antwort ungültig (JSON-Fehler)');
+        return;
+    }
+    if (!data || typeof data !== 'object' || !Array.isArray(data.sessions)) {
+        setTelemetrySessionHint('Sessions-Format ungültig (Fallback-Modus)');
+        return;
+    }
+    const sessions = data.sessions;
+    const previousValue = select.value || '';
+    select.innerHTML = '';
+    const defaultOpt = document.createElement('option');
+    defaultOpt.value = '';
+    defaultOpt.textContent = 'Aktuellste Session';
+    select.appendChild(defaultOpt);
+    for (const sid of sessions) {
+        if (typeof sid !== 'string' || !sid) continue;
+        const opt = document.createElement('option');
+        opt.value = sid;
+        opt.textContent = sid;
+        select.appendChild(opt);
+    }
+    select.value = sessions.includes(previousValue) ? previousValue : '';
+    if (sessions.length === 0) {
+        setTelemetrySessionHint('Keine Discovery-Sessions gespeichert');
+    } else {
+        setTelemetrySessionHint('');
     }
 }
 
@@ -392,31 +429,55 @@ async function loadDiscoveryTelemetry() {
     } catch(e) {}
 }
 
+function extractLeadsArray(payload) {
+    if (Array.isArray(payload)) return payload;
+    if (payload && Array.isArray(payload.leads)) return payload.leads;
+    return null;
+}
+
 async function loadSampleData() {
     loadTelemetrySessions();
     loadDiscoveryTelemetry();
+    const errors = [];
     try {
         const apiRes = await fetch('/api/leads');
         if (apiRes && apiRes.ok) {
             const payload = await apiRes.json();
-            const apiLeads = Array.isArray(payload)
-                ? payload
-                : (payload && Array.isArray(payload.leads) ? payload.leads : null);
+            const apiLeads = extractLeadsArray(payload);
             if (apiLeads) {
                 leadsData = apiLeads;
+                setDataSourceHint('');
                 render();
                 return;
             }
+            errors.push('/api/leads: ungültiges Format');
+        } else {
+            const status = apiRes && typeof apiRes.status === 'number' ? `HTTP ${apiRes.status}` : 'keine Antwort';
+            errors.push(`/api/leads: ${status}`);
         }
-    } catch (e) {}
+    } catch (e) {
+        errors.push('/api/leads: Netzwerkfehler');
+    }
     try {
         const res = await fetch('../data/leads.json');
-        if (res.ok) {
-            leadsData = await res.json();
-            render();
-            return;
+        if (res && res.ok) {
+            const fallbackPayload = await res.json();
+            const fileLeads = extractLeadsArray(fallbackPayload);
+            if (fileLeads) {
+                leadsData = fileLeads;
+                setDataSourceHint('');
+                render();
+                return;
+            }
+            errors.push('leads.json: ungültiges Format');
+        } else {
+            const status = res && typeof res.status === 'number' ? `HTTP ${res.status}` : 'keine Antwort';
+            errors.push(`leads.json: ${status}`);
         }
-    } catch(e) {}
+    } catch(e) {
+        errors.push('leads.json: Netzwerkfehler');
+    }
+    setDataSourceHint(`Live-Daten nicht verfügbar (${errors.join(' · ')}) – integrierte Demodaten aktiv.`);
     
     // Fallback sample data representing the exact criteria from the prompt
     leadsData = [
@@ -524,7 +585,7 @@ function updateStats() {
     const green = leadsData.filter(x => x.legal_category === 'GREEN').length;
     const yellow = leadsData.filter(x => x.legal_category === 'YELLOW').length;
     const red = leadsData.filter(x => x.legal_category === 'RED').length;
-    const avg = total > 0 ? (leadsData.reduce((a, b) => a + b.partnership_intent_score, 0) / total).toFixed(1) : 0;
+    const avg = total > 0 ? (leadsData.reduce((a, b) => a + (Number(b.partnership_intent_score) || 0), 0) / total).toFixed(1) : 0;
 
     document.getElementById('stat-total').innerText = total;
     document.getElementById('stat-green').innerText = green;

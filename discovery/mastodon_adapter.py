@@ -33,6 +33,7 @@ from core.intent_scorer import PartnershipIntentScorer
 from core.email_extractor import extract_clean_emails, clean_email
 from scrapers.text_analyzer import TextAnalyzer
 from intelligence.topic_classifier import TopicClassifier
+from discovery.pagination import paginate_search_results
 
 logger = logging.getLogger("MastodonAdapter")
 
@@ -123,13 +124,8 @@ class MastodonDiscoveryAdapter:
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) OmniLeadResearch/1.0",
             "Accept": "application/json"
         }
-        collected: List[Dict[str, Any]] = []
-        seen_ids = set()
-        offset = 0
-        pages_fetched = 0
 
-        while len(collected) < limit and pages_fetched < self.MAX_SEARCH_PAGES:
-            page_limit = min(self.MAX_PAGE_LIMIT, limit - len(collected))
+        def fetch_page(_page: int, offset: int, page_limit: int) -> Tuple[Optional[List[Any]], bool]:
             params: Dict[str, Any] = {
                 "q": query,
                 "type": "accounts",
@@ -139,32 +135,18 @@ class MastodonDiscoveryAdapter:
                 params["offset"] = offset
             url = f"{self.instance_url}/api/v2/search?{urllib.parse.urlencode(params)}"
             data, rate_limited = self._get_json(url, headers)
-            pages_fetched += 1
             if rate_limited or data is None:
-                break
-
+                return None, rate_limited
             accounts = data.get("accounts")
-            if not isinstance(accounts, list) or not accounts:
-                break
+            return (accounts if isinstance(accounts, list) else None), False
 
-            new_count = 0
-            for acc in accounts:
-                if not isinstance(acc, dict):
-                    continue
-                acc_id = acc.get("id")
-                if acc_id is not None:
-                    key = str(acc_id)
-                    if key in seen_ids:
-                        continue
-                    seen_ids.add(key)
-                collected.append(acc)
-                new_count += 1
-
-            if new_count == 0 or len(accounts) < page_limit:
-                break
-            offset += len(accounts)
-
-        return collected[:limit]
+        return paginate_search_results(
+            limit=limit,
+            max_page_size=self.MAX_PAGE_LIMIT,
+            max_pages=self.MAX_SEARCH_PAGES,
+            fetch_page=fetch_page,
+            item_key=lambda acc: str(acc["id"]) if acc.get("id") is not None else None,
+        )
 
     @staticmethod
     def _as_bool(value: Any) -> bool:

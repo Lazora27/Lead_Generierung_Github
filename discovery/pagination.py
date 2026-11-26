@@ -1,0 +1,60 @@
+"""
+Shared pagination helper for discovery adapters.
+Provides max-page capping, item deduplication, and no-progress loop protection.
+"""
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+
+def paginate_search_results(
+    *,
+    limit: int,
+    max_page_size: int,
+    max_pages: int,
+    fetch_page: Callable[[int, int, int], Tuple[Optional[List[Any]], bool]],
+    item_key: Optional[Callable[[Dict[str, Any]], Optional[str]]] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Collects up to `limit` unique dict items across paginated API calls.
+
+    Stops early on rate limits, empty/malformed responses, partial pages,
+    zero-progress pages (all items invalid or already seen), or `max_pages`.
+    """
+    if max_page_size <= 0:
+        raise ValueError("max_page_size must be positive")
+    if max_pages <= 0:
+        raise ValueError("max_pages must be positive")
+    if limit <= 0:
+        return []
+
+    collected: List[Dict[str, Any]] = []
+    seen_keys = set()
+    offset = 0
+    pages_fetched = 0
+
+    while len(collected) < limit and pages_fetched < max_pages:
+        page_size = min(max_page_size, limit - len(collected))
+        page_num = pages_fetched + 1
+        items, rate_limited = fetch_page(page_num, offset, page_size)
+        pages_fetched += 1
+
+        if rate_limited or not isinstance(items, list) or not items:
+            break
+
+        new_count = 0
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            if item_key is not None:
+                key = item_key(item)
+                if key is not None:
+                    if key in seen_keys:
+                        continue
+                    seen_keys.add(key)
+            collected.append(item)
+            new_count += 1
+
+        if new_count == 0 or len(items) < page_size:
+            break
+        offset += len(items)
+
+    return collected[:limit]

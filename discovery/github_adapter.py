@@ -31,6 +31,7 @@ from core.intent_scorer import PartnershipIntentScorer
 from core.email_extractor import extract_clean_emails, clean_email
 from scrapers.text_analyzer import TextAnalyzer
 from intelligence.topic_classifier import TopicClassifier
+from discovery.pagination import paginate_search_results
 
 logger = logging.getLogger("GitHubAdapter")
 
@@ -43,6 +44,7 @@ class GitHubDiscoveryAdapter:
     REPO_SEARCH_ENDPOINT = "https://api.github.com/search/repositories"
     USER_SEARCH_ENDPOINT = "https://api.github.com/search/users"
     MAX_PER_PAGE = 100
+    MAX_SEARCH_PAGES = 25
 
     def __init__(
         self,
@@ -118,6 +120,24 @@ class GitHubDiscoveryAdapter:
             logger.error(f"Error querying GitHub API: {e}")
             return None, False
 
+    @staticmethod
+    def _repo_item_key(item: Dict[str, Any]) -> Optional[str]:
+        """Builds a stable deduplication key for GitHub repository search items."""
+        raw_id = item.get("id")
+        if raw_id is not None and not isinstance(raw_id, bool):
+            return f"id:{raw_id}"
+        full_name = item.get("full_name")
+        if isinstance(full_name, str) and full_name.strip():
+            return f"full:{full_name.strip().lower()}"
+        owner = item.get("owner")
+        name = item.get("name")
+        if isinstance(owner, dict) and isinstance(owner.get("login"), str) and isinstance(name, str):
+            login = owner["login"].strip().lower()
+            repo_name = name.strip().lower()
+            if login and repo_name:
+                return f"repo:{login}/{repo_name}"
+        return None
+
     def search_quant_repositories(self, query: str, limit: int = 10) -> List[Dict[str, Any]]:
         """
         Searches GitHub for top trading and backtesting repositories,
@@ -131,11 +151,8 @@ class GitHubDiscoveryAdapter:
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) OmniLeadResearch/1.0",
             "Accept": "application/vnd.github.v3+json"
         }
-        collected: List[Dict[str, Any]] = []
-        page = 1
 
-        while len(collected) < limit:
-            per_page = min(self.MAX_PER_PAGE, limit - len(collected))
+        def fetch_page(page: int, _offset: int, per_page: int) -> Tuple[Optional[List[Any]], bool]:
             params = {
                 "q": full_query,
                 "sort": "stars",
@@ -146,20 +163,17 @@ class GitHubDiscoveryAdapter:
             url = f"{self.REPO_SEARCH_ENDPOINT}?{urllib.parse.urlencode(params)}"
             data, rate_limited = self._get_json(url, headers)
             if rate_limited or data is None:
-                break
-
+                return None, rate_limited
             items = data.get("items")
-            if not isinstance(items, list) or not items:
-                break
+            return (items if isinstance(items, list) else None), False
 
-            dict_items = [it for it in items if isinstance(it, dict)]
-            collected.extend(dict_items)
-
-            if len(items) < per_page:
-                break
-            page += 1
-
-        return collected[:limit]
+        return paginate_search_results(
+            limit=limit,
+            max_page_size=self.MAX_PER_PAGE,
+            max_pages=self.MAX_SEARCH_PAGES,
+            fetch_page=fetch_page,
+            item_key=self._repo_item_key,
+        )
 
     def fetch_user_profile(self, login: str) -> Optional[Dict[str, Any]]:
         """

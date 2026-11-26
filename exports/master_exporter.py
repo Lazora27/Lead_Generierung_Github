@@ -22,7 +22,7 @@ class MasterExporter:
         self.exports_dir = default_settings.exports_dir
         self.exports_dir.mkdir(parents=True, exist_ok=True)
 
-    def export_excel(self, output_path: Optional[Path] = None) -> Path:
+    def export_excel(self, output_path: Optional[Path] = None, session_id: Optional[str] = None) -> Path:
         """
         Creates an executive Excel workbook with dedicated sheets.
         """
@@ -118,7 +118,7 @@ class MasterExporter:
                 JOIN creators c ON comm.creator_id = c.creator_id
             """, conn)
 
-        telemetry = self.repo.get_latest_discovery_telemetry()
+        telemetry = self.repo.get_latest_discovery_telemetry(session_id=session_id)
 
         # Write to Excel with openpyxl
         with pd.ExcelWriter(str(target_path), engine="openpyxl") as writer:
@@ -128,7 +128,12 @@ class MasterExporter:
             df_keywords.to_excel(writer, sheet_name="Keyword Yield", index=False)
             df_comm.to_excel(writer, sheet_name="Communities", index=False)
             if telemetry is not None:
-                truncated_entries = telemetry.get("truncated_platforms") or []
+                raw_truncated = telemetry.get("truncated_platforms")
+                truncated_entries = (
+                    [entry for entry in raw_truncated if isinstance(entry, dict)]
+                    if isinstance(raw_truncated, list)
+                    else []
+                )
                 if truncated_entries:
                     rows = [
                         {
@@ -141,7 +146,6 @@ class MasterExporter:
                             "collected": entry.get("collected"),
                         }
                         for entry in truncated_entries
-                        if isinstance(entry, dict)
                     ]
                 else:
                     rows = [{
@@ -157,13 +161,15 @@ class MasterExporter:
 
         return target_path
 
-    def export_telemetry_json(self, output_path: Optional[Path] = None) -> Optional[Path]:
+    def export_telemetry_json(
+        self, output_path: Optional[Path] = None, session_id: Optional[str] = None
+    ) -> Optional[Path]:
         """
         Exports persisted discovery telemetry (including pagination_truncated and truncated_platforms) to JSON.
         Removes any stale target file and returns None if no runtime telemetry has been persisted yet.
         """
         target_path = output_path or (self.exports_dir / "discovery_telemetry.json")
-        telemetry = self.repo.get_latest_discovery_telemetry()
+        telemetry = self.repo.get_latest_discovery_telemetry(session_id=session_id)
         if telemetry is None:
             if target_path.exists():
                 target_path.unlink()

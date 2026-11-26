@@ -368,8 +368,23 @@ class MasterLeadRepository:
 
     TELEMETRY_CHECKPOINT_PLATFORM = "__DISCOVERY_TELEMETRY__"
 
+    def _telemetry_checkpoint_platform(self, session_id: Optional[str] = None) -> str:
+        if session_id:
+            return f"{self.TELEMETRY_CHECKPOINT_PLATFORM}:{session_id}"
+        return self.TELEMETRY_CHECKPOINT_PLATFORM
+
+    @staticmethod
+    def _parse_telemetry_checkpoint(cp: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        if not cp or not cp.get("state_json"):
+            return None
+        try:
+            data = json.loads(cp["state_json"])
+            return data if isinstance(data, dict) else None
+        except (TypeError, json.JSONDecodeError):
+            return None
+
     def save_discovery_telemetry(self, session_id: str, telemetry: Dict[str, Any]) -> None:
-        """Persists latest runtime discovery telemetry (including pagination truncation) to SQLite checkpoints."""
+        """Persists latest and session-scoped runtime discovery telemetry to SQLite checkpoints."""
         payload = {
             "session_id": session_id,
             "pagination_truncated": bool(telemetry.get("pagination_truncated", False)),
@@ -380,23 +395,54 @@ class MasterLeadRepository:
                 if k not in {"session_id", "pagination_truncated", "truncated_platforms"}
             },
         }
+        state_json = json.dumps(payload, ensure_ascii=False)
+        processed_count = len(payload["truncated_platforms"])
         self.save_checkpoint(
             platform=self.TELEMETRY_CHECKPOINT_PLATFORM,
             last_identifier=session_id,
-            processed_count=len(payload["truncated_platforms"]),
-            state_json=json.dumps(payload, ensure_ascii=False),
+            processed_count=processed_count,
+            state_json=state_json,
         )
+        if session_id:
+            self.save_checkpoint(
+                platform=self._telemetry_checkpoint_platform(session_id),
+                last_identifier=session_id,
+                processed_count=processed_count,
+                state_json=state_json,
+            )
 
-    def get_latest_discovery_telemetry(self) -> Optional[Dict[str, Any]]:
-        """Loads the latest persisted runtime discovery telemetry from SQLite checkpoints."""
+    def get_latest_discovery_telemetry(self, session_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """Loads persisted runtime discovery telemetry, optionally filtered by session_id."""
+        if session_id:
+            scoped_cp = self.get_checkpoint(self._telemetry_checkpoint_platform(session_id))
+            scoped_data = self._parse_telemetry_checkpoint(scoped_cp)
+            if scoped_data is not None:
+                return scoped_data
+            latest_data = self._parse_telemetry_checkpoint(
+                self.get_checkpoint(self.TELEMETRY_CHECKPOINT_PLATFORM)
+            )
+            if latest_data is not None and latest_data.get("session_id") == session_id:
+                return latest_data
+            return None
+
         cp = self.get_checkpoint(self.TELEMETRY_CHECKPOINT_PLATFORM)
-        if not cp or not cp.get("state_json"):
-            return None
-        try:
-            data = json.loads(cp["state_json"])
-            return data if isinstance(data, dict) else None
-        except (TypeError, json.JSONDecodeError):
-            return None
+        return self._parse_telemetry_checkpoint(cp)
+
+    def list_discovery_telemetry_sessions(self) -> List[str]:
+        """Lists persisted discovery telemetry session IDs ordered by most recently updated."""
+        prefix = f"{self.TELEMETRY_CHECKPOINT_PLATFORM}:"
+        with self._get_connection() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                SELECT last_identifier
+                FROM checkpoints
+                WHERE platform LIKE ?
+                ORDER BY updated_at DESC, last_identifier ASC
+                """,
+                (f"{prefix}%",),
+            )
+            return [row["last_identifier"] for row in cur.fetchall() if row["last_identifier"]]
 
     def get_checkpoint(self, platform: str) -> Optional[Dict[str, Any]]:
         with self._get_connection() as conn:

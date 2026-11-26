@@ -378,9 +378,14 @@ def cmd_queries():
         console.print(f"[dim]{i:2d}.[/] {q}")
 
 
-def create_dashboard_handler(ui_dir: Path, repo: Optional[MasterLeadRepository] = None):
-    """Creates an HTTP request handler serving the dashboard UI and local telemetry API."""
+def create_dashboard_handler(
+    ui_dir: Path,
+    repo: Optional[MasterLeadRepository] = None,
+    lead_repo: Optional[LeadRepository] = None,
+):
+    """Creates an HTTP request handler serving the dashboard UI and local telemetry/leads API."""
     telemetry_repo = repo or MasterLeadRepository()
+    leads_repository = lead_repo or LeadRepository()
 
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
@@ -397,6 +402,46 @@ def create_dashboard_handler(ui_dir: Path, repo: Optional[MasterLeadRepository] 
 
         def do_GET(self):
             parsed = urlparse(self.path)
+            if parsed.path == "/api/leads":
+                query = parse_qs(parsed.query)
+                raw_category = (query.get("category", [None])[0] or "").strip().upper()
+                category = None
+                if raw_category:
+                    try:
+                        category = LegalCategory(raw_category)
+                    except ValueError:
+                        self._send_json(400, {"error": "Invalid category", "category": raw_category})
+                        return
+
+                raw_min_score = query.get("min_score", [None])[0]
+                min_score = 0
+                if raw_min_score is not None and raw_min_score.strip() != "":
+                    try:
+                        min_score = int(raw_min_score.strip())
+                    except ValueError:
+                        self._send_json(400, {"error": "Invalid min_score", "min_score": raw_min_score})
+                        return
+                    if min_score < 0 or min_score > 100:
+                        self._send_json(400, {"error": "min_score must be between 0 and 100"})
+                        return
+
+                raw_limit = query.get("limit", [None])[0]
+                limit = 1000
+                if raw_limit is not None and raw_limit.strip() != "":
+                    try:
+                        limit = int(raw_limit.strip())
+                    except ValueError:
+                        self._send_json(400, {"error": "Invalid limit", "limit": raw_limit})
+                        return
+                    if limit < 1:
+                        self._send_json(400, {"error": "limit must be >= 1"})
+                        return
+
+                leads = leads_repository.list_leads(category=category, min_score=min_score, limit=limit)
+                payload = [lead.to_dict() for lead in leads]
+                self._send_json(200, {"leads": payload, "count": len(payload)})
+                return
+
             if parsed.path == "/api/telemetry/sessions":
                 sessions = telemetry_repo.list_discovery_telemetry_sessions()
                 self._send_json(200, {"sessions": sessions})
@@ -421,17 +466,23 @@ def create_dashboard_handler(ui_dir: Path, repo: Optional[MasterLeadRepository] 
     return Handler
 
 
-def cmd_serve(port: int = 8088):
+def cmd_serve(port: int = 8088, open_browser: bool = True, server_factory=HTTPServer):
     cmd_export()
     ui_dir = Path(__file__).parent / "ui"
-    handler_cls = create_dashboard_handler(ui_dir)
+    handler_cls = create_dashboard_handler(
+        ui_dir,
+        repo=MasterLeadRepository(),
+        lead_repo=LeadRepository(),
+    )
 
-    server = HTTPServer(("127.0.0.1", port), handler_cls)
-    url = f"http://127.0.0.1:{port}/dashboard.html"
+    server = server_factory(("127.0.0.1", port), handler_cls)
+    actual_port = server.server_address[1] if hasattr(server, "server_address") else port
+    url = f"http://127.0.0.1:{actual_port}/dashboard.html"
     console.print(f"[bold green]🚀 Dashboard gestartet auf {url}[/]")
     console.print("[dim]Drücke Strg+C zum Beenden.[/]")
     try:
-        webbrowser.open(url)
+        if open_browser:
+            webbrowser.open(url)
         server.serve_forever()
     except KeyboardInterrupt:
         console.print("\n[yellow]Dashboard beendet.[/]")

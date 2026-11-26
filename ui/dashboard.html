@@ -217,10 +217,11 @@
             <h1>🛡️ Partnership Intent & Compliance Engine</h1>
             <p>Rechtssichere B2B-Kooperationsakquise nach § 7 Abs. 2 Nr. 2 UWG · 100-Punkte Audit-Modell</p>
         </div>
-        <div style="display:flex; gap:10px; align-items:center;">
+        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">
             <select id="telemetrySessionSelect" class="session-select" aria-label="Discovery Session" onchange="onTelemetrySessionChange()">
                 <option value="">Aktuellste Session</option>
             </select>
+            <span id="telemetrySessionHint" style="display:none; font-size:12px; color:#fbbf24;" role="status" aria-live="polite"></span>
             <button class="btn-filter active" onclick="loadSampleData()">🔄 Daten aktualisieren</button>
         </div>
     </header>
@@ -297,14 +298,33 @@
 let leadsData = [];
 let currentCategory = 'ALL';
 
+function setTelemetrySessionHint(message) {
+    const hint = document.getElementById('telemetrySessionHint');
+    if (!hint) return;
+    if (message) {
+        hint.textContent = message;
+        hint.style.display = 'inline';
+    } else {
+        hint.textContent = '';
+        hint.style.display = 'none';
+    }
+}
+
 async function loadTelemetrySessions() {
     const select = document.getElementById('telemetrySessionSelect');
     if (!select) return;
     try {
         const res = await fetch('/api/telemetry/sessions');
-        if (!res.ok) return;
+        if (!res || !res.ok) {
+            setTelemetrySessionHint('Sessions nicht verfügbar (Fallback-Modus)');
+            return;
+        }
         const data = await res.json();
-        const sessions = Array.isArray(data && data.sessions) ? data.sessions : [];
+        if (!data || typeof data !== 'object') {
+            setTelemetrySessionHint('Sessions konnten nicht gelesen werden');
+            return;
+        }
+        const sessions = Array.isArray(data.sessions) ? data.sessions : [];
         const previousValue = select.value || '';
         select.innerHTML = '';
         const defaultOpt = document.createElement('option');
@@ -319,7 +339,10 @@ async function loadTelemetrySessions() {
             select.appendChild(opt);
         }
         select.value = sessions.includes(previousValue) ? previousValue : '';
-    } catch(e) {}
+        setTelemetrySessionHint('');
+    } catch (e) {
+        setTelemetrySessionHint('Sessions nicht verfügbar (Offline-Modus)');
+    }
 }
 
 async function onTelemetrySessionChange() {
@@ -372,6 +395,20 @@ async function loadDiscoveryTelemetry() {
 async function loadSampleData() {
     loadTelemetrySessions();
     loadDiscoveryTelemetry();
+    try {
+        const apiRes = await fetch('/api/leads');
+        if (apiRes && apiRes.ok) {
+            const payload = await apiRes.json();
+            const apiLeads = Array.isArray(payload)
+                ? payload
+                : (payload && Array.isArray(payload.leads) ? payload.leads : null);
+            if (apiLeads) {
+                leadsData = apiLeads;
+                render();
+                return;
+            }
+        }
+    } catch (e) {}
     try {
         const res = await fetch('../data/leads.json');
         if (res.ok) {
@@ -511,9 +548,9 @@ function filterData() {
     const filtered = leadsData.filter(l => {
         const matchCat = currentCategory === 'ALL' || l.legal_category === currentCategory;
         const matchTerm = !term ||
-            l.creator_name.toLowerCase().includes(term) ||
-            l.business_email.toLowerCase().includes(term) ||
-            l.partnership_statement.toLowerCase().includes(term);
+            (l.creator_name || '').toLowerCase().includes(term) ||
+            (l.business_email || '').toLowerCase().includes(term) ||
+            (l.partnership_statement || '').toLowerCase().includes(term);
         return matchCat && matchTerm;
     });
 

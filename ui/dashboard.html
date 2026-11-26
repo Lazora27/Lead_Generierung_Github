@@ -182,7 +182,7 @@
             z-index: 1000;
             visibility: hidden;
             opacity: 0;
-            transition: all 0.2s;
+            transition: opacity 0.2s;
         }
         .modal-overlay.active { visibility: visible; opacity: 1; }
         .modal-content {
@@ -285,11 +285,11 @@
 </div>
 
 <!-- Audit Modal -->
-<div class="modal-overlay" id="auditModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+<div class="modal-overlay" id="auditModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" tabindex="-1">
     <div class="modal-content">
         <div class="modal-header">
             <h3 id="modalTitle">Audit-Nachweis (§ 7 UWG)</h3>
-            <button class="modal-close" onclick="closeModal()">&times;</button>
+            <button class="modal-close" type="button" aria-label="Dialog schließen" onclick="closeModal()">&times;</button>
         </div>
         <div id="modalBody"></div>
     </div>
@@ -298,6 +298,7 @@
 <script>
 let leadsData = [];
 let currentCategory = 'ALL';
+let lastFocusedElement = null;
 
 function setTelemetrySessionHint(message) {
     const hint = document.getElementById('telemetrySessionHint');
@@ -685,8 +686,13 @@ function safeHttpUrl(url) {
 }
 
 function showAuditModal(leadId) {
-    const lead = leadsData.find(x => x.id === leadId);
+    const targetId = leadId ?? null;
+    const lead = leadsData.find(x => (x.id ?? null) === targetId);
     if (!lead) return;
+
+    lastFocusedElement = (typeof document !== 'undefined' && document.activeElement)
+        ? document.activeElement
+        : null;
 
     document.getElementById('modalTitle').innerText = `Compliance-Akte: ${lead.creator_name || ''}`;
     const body = document.getElementById('modalBody');
@@ -727,11 +733,39 @@ function showAuditModal(leadId) {
             <div class="audit-value">${escapeHtml(lead.notes || 'Keine zusätzlichen Notizen.')}</div>
         </div>
     `;
-    document.getElementById('auditModal').classList.add('active');
+    const modal = document.getElementById('auditModal');
+    if (modal) {
+        modal.classList.add('active');
+        void modal.offsetWidth;
+        const closeBtn = typeof modal.querySelector === 'function'
+            ? modal.querySelector('.modal-close')
+            : null;
+        if (closeBtn && typeof closeBtn.focus === 'function') {
+            closeBtn.focus();
+        } else if (typeof modal.focus === 'function') {
+            modal.focus();
+        }
+    }
 }
 
 function closeModal() {
-    document.getElementById('auditModal').classList.remove('active');
+    const modal = document.getElementById('auditModal');
+    if (modal) modal.classList.remove('active');
+    if (lastFocusedElement && typeof lastFocusedElement.focus === 'function') {
+        lastFocusedElement.focus();
+    }
+    lastFocusedElement = null;
+}
+
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('keydown', (event) => {
+        if (event && event.key === 'Escape') {
+            const modal = document.getElementById('auditModal');
+            if (modal && modal.classList && modal.classList.contains('active')) {
+                closeModal();
+            }
+        }
+    });
 }
 
 function escapeHtml(str) {

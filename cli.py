@@ -467,11 +467,11 @@ def create_dashboard_handler(
 
 
 def _resolve_server_port(server: Any, default_port: int) -> int:
-    """Extracts a valid integer port from server.server_address, falling back to default_port."""
+    """Extracts a valid integer port (1-65535) from server.server_address, falling back to default_port."""
     addr = getattr(server, "server_address", None)
     if isinstance(addr, (tuple, list)) and len(addr) >= 2:
         candidate = addr[1]
-        if isinstance(candidate, int) and not isinstance(candidate, bool) and candidate > 0:
+        if isinstance(candidate, int) and not isinstance(candidate, bool) and 1 <= candidate <= 65535:
             return candidate
     return default_port
 

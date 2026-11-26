@@ -435,49 +435,53 @@ function extractLeadsArray(payload) {
     return null;
 }
 
+async function fetchLeadsSource(url) {
+    let res;
+    try {
+        res = await fetch(url);
+    } catch (e) {
+        return { leads: null, error: 'Netzwerkfehler' };
+    }
+    if (!res) {
+        return { leads: null, error: 'keine Antwort' };
+    }
+    if (!res.ok) {
+        const status = typeof res.status === 'number' ? `HTTP ${res.status}` : 'keine Antwort';
+        return { leads: null, error: status };
+    }
+    let payload;
+    try {
+        payload = await res.json();
+    } catch (e) {
+        return { leads: null, error: 'JSON-Fehler' };
+    }
+    const leads = extractLeadsArray(payload);
+    if (!leads) {
+        return { leads: null, error: 'ungültiges Format' };
+    }
+    return { leads, error: null };
+}
+
 async function loadSampleData() {
     loadTelemetrySessions();
     loadDiscoveryTelemetry();
-    const errors = [];
-    try {
-        const apiRes = await fetch('/api/leads');
-        if (apiRes && apiRes.ok) {
-            const payload = await apiRes.json();
-            const apiLeads = extractLeadsArray(payload);
-            if (apiLeads) {
-                leadsData = apiLeads;
-                setDataSourceHint('');
-                render();
-                return;
-            }
-            errors.push('/api/leads: ungültiges Format');
-        } else {
-            const status = apiRes && typeof apiRes.status === 'number' ? `HTTP ${apiRes.status}` : 'keine Antwort';
-            errors.push(`/api/leads: ${status}`);
-        }
-    } catch (e) {
-        errors.push('/api/leads: Netzwerkfehler');
+    const primary = await fetchLeadsSource('/api/leads');
+    if (primary.leads) {
+        leadsData = primary.leads;
+        setDataSourceHint('');
+        render();
+        return;
     }
-    try {
-        const res = await fetch('../data/leads.json');
-        if (res && res.ok) {
-            const fallbackPayload = await res.json();
-            const fileLeads = extractLeadsArray(fallbackPayload);
-            if (fileLeads) {
-                leadsData = fileLeads;
-                setDataSourceHint('');
-                render();
-                return;
-            }
-            errors.push('leads.json: ungültiges Format');
-        } else {
-            const status = res && typeof res.status === 'number' ? `HTTP ${res.status}` : 'keine Antwort';
-            errors.push(`leads.json: ${status}`);
-        }
-    } catch(e) {
-        errors.push('leads.json: Netzwerkfehler');
+    const secondary = await fetchLeadsSource('../data/leads.json');
+    if (secondary.leads) {
+        leadsData = secondary.leads;
+        setDataSourceHint('');
+        render();
+        return;
     }
-    setDataSourceHint(`Live-Daten nicht verfügbar (${errors.join(' · ')}) – integrierte Demodaten aktiv.`);
+    setDataSourceHint(
+        `Live-Daten nicht verfügbar (1. Primärquelle /api/leads: ${primary.error} · 2. Sekundärquelle ../data/leads.json: ${secondary.error}) – integrierte Demodaten aktiv.`
+    );
     
     // Fallback sample data representing the exact criteria from the prompt
     leadsData = [
@@ -646,18 +650,26 @@ function filterData() {
     });
 }
 
+function safeHttpUrl(url) {
+    if (typeof url !== 'string') return '#';
+    const trimmed = url.trim();
+    return /^https?:\/\//i.test(trimmed) ? trimmed : '#';
+}
+
 function showAuditModal(leadId) {
     const lead = leadsData.find(x => x.id === leadId);
     if (!lead) return;
 
-    document.getElementById('modalTitle').innerText = `Compliance-Akte: ${lead.creator_name}`;
+    document.getElementById('modalTitle').innerText = `Compliance-Akte: ${lead.creator_name || ''}`;
     const body = document.getElementById('modalBody');
+    const score = Number(lead.partnership_intent_score) || 0;
+    const safeUrl = safeHttpUrl(lead.source_url);
     body.innerHTML = `
         <div class="audit-section">
             <div class="audit-label">Status & Intent Score</div>
             <div class="audit-value" style="display:flex; gap:12px; align-items:center;">
-                <span class="score-pill ${lead.partnership_intent_score >= 65 ? 'high' : (lead.partnership_intent_score >= 35 ? 'mid' : 'low')}">${lead.partnership_intent_score}/100</span>
-                <strong>Kategorie: ${lead.legal_category}</strong> · Review: <em>${lead.legal_review_status}</em>
+                <span class="score-pill ${score >= 65 ? 'high' : (score >= 35 ? 'mid' : 'low')}">${score}/100</span>
+                <strong>Kategorie: ${escapeHtml(lead.legal_category)}</strong> · Review: <em>${escapeHtml(lead.legal_review_status)}</em>
             </div>
         </div>
 
@@ -677,7 +689,7 @@ function showAuditModal(leadId) {
             <div class="audit-label">Herkunft & E-Mail</div>
             <div class="audit-value">
                 <strong>E-Mail:</strong> <code>${escapeHtml(lead.business_email)}</code><br>
-                <strong>Quelle:</strong> <a href="${escapeHtml(lead.source_url)}" target="_blank" style="color:var(--accent); text-decoration:none;">${escapeHtml(lead.source_url)}</a><br>
+                <strong>Quelle:</strong> <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent); text-decoration:none;">${escapeHtml(lead.source_url)}</a><br>
                 <strong>Erfasst am:</strong> ${escapeHtml(lead.discovery_date)}
             </div>
         </div>
@@ -695,8 +707,13 @@ function closeModal() {
 }
 
 function escapeHtml(str) {
-    if (!str) return '';
-    return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
 }
 
 window.onload = loadSampleData;

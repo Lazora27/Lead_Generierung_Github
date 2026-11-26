@@ -63,14 +63,17 @@ class TestQ1IntentAndKeywords(unittest.TestCase):
         self.assertEqual(job_seeker.breakdown.niche_relevance, 0)
         self.assertIn("Open for work", job_seeker.matched_phrases)
 
-    def test_off_topic_niche_guard_prevents_green(self):
+    def test_off_topic_niche_flags_warning_without_violating_obj2(self):
         cooking_text = (
             "Vegan baking & sourdough recipes! Looking for content and research partners. "
             "Please send your proposals to my business email: baker@sourdough.org"
         )
         res = self.scorer.evaluate(text=cooking_text, detected_email="baker@sourdough.org")
         self.assertEqual(res.breakdown.niche_relevance, 0)
-        self.assertEqual(res.category, LegalCategory.YELLOW)
+        self.assertEqual(res.score, res.breakdown.total)
+        self.assertGreaterEqual(res.score, 65)
+        self.assertEqual(res.category, LegalCategory.GREEN)
+        self.assertTrue(any("Nischenbezug" in w for w in res.quality_warnings))
 
     def test_prop_and_quant_niche_terms_recognized(self):
         text = "FTMO & Orderflow Backtesting with MQL5. Open for collaborations, email partnerships@quantlab.io"
@@ -225,6 +228,25 @@ class TestQ1AdaptersOfflineFixtures(unittest.TestCase):
             "fields": []
         }, persist=True)
         self.assertIsNone(bot_bundle)
+
+        # Missing `bot` field: group/relay account, bot handle, or automated bio must still be filtered
+        for hidden_bot in [
+            {"id": "101", "acct": "btc_alerts", "display_name": "BTC Alerts", "group": True, "note": "<p>Relay</p>"},
+            {"id": "102", "acct": "tradingbot", "display_name": "Market Feed", "note": "<p>Open for collaborations</p>"},
+            {"id": "103", "acct": "quant_feed", "display_name": "Quant Feed", "note": "<p>Automated account posting RSS feed updates.</p>"},
+        ]:
+            self.assertIsNone(adapter.extract_account_bundle(hidden_bot, persist=False))
+
+        # Missing `bot` field on a legitimate human creator mentioning "trading bots" must NOT be filtered
+        human_creator = adapter.extract_account_bundle({
+            "id": "104",
+            "acct": "algo_marcus@mastodon.social",
+            "display_name": "Marcus Algo",
+            "note": "<p>I build Python trading bots for futures. Open for collaborations: collab@marcus.io</p>",
+            "followers_count": 800,
+            "fields": [],
+        }, persist=False)
+        self.assertIsNotNone(human_creator)
 
         creator_fixture = {
             "id": "20042",
@@ -397,15 +419,15 @@ class TestQ1AdaptersOfflineFixtures(unittest.TestCase):
             LegalCategory.GREEN,
             True,
         ),
-        # Niche guard: high collab/email/content/data (total >= 65) WITHOUT trading niche -> YELLOW
+        # Off-niche high score (total 90 >= 65) -> strictly GREEN per OBJ-2, with quality_warning for missing niche
         (
             "Travel photography blog. Looking for content and research partners. Send proposals to my business email: hi@travel.io",
             "hi@travel.io",
             None,
-            LegalCategory.YELLOW,
+            LegalCategory.GREEN,
             False,
         ),
-        # Same text WITH explicit creator_niche='trading' -> GREEN
+        # Same text WITH explicit creator_niche='trading' -> GREEN without off-niche warning
         (
             "Market research blog. Looking for content and research partners. Send proposals to my business email: hi@macro.io",
             "hi@macro.io",
@@ -413,15 +435,15 @@ class TestQ1AdaptersOfflineFixtures(unittest.TestCase):
             LegalCategory.GREEN,
             True,
         ),
-        # High collab + content + data + niche (total 70), but score_email == 0 -> YELLOW
+        # High collab + content + data + niche (total 70 >= 65), score_email == 0 -> GREEN per OBJ-2 with email warning
         (
             "Futures & FTMO backtesting. Looking for content and research partners for market research.",
             None,
             None,
-            LegalCategory.YELLOW,
+            LegalCategory.GREEN,
             True,
         ),
-        # Email + niche + data (total >= 35, score_collab == 0) -> YELLOW
+        # Email + niche + data (total 38 in 35..64) -> YELLOW
         (
             "Futures & FTMO quant research. Business inquiries to desk@futures.io",
             "desk@futures.io",
@@ -444,6 +466,7 @@ def test_intent_scorer_niche_guard_and_threshold_matrix(
 ):
     scorer = PartnershipIntentScorer()
     res = scorer.evaluate(text=text, detected_email=detected_email, creator_niche=creator_niche)
+    assert res.score == res.breakdown.total
     assert res.category == expected_category
     if expected_category == LegalCategory.GREEN:
         assert res.score >= 65
@@ -453,8 +476,10 @@ def test_intent_scorer_niche_guard_and_threshold_matrix(
         assert res.score < 35
     if expect_niche_positive:
         assert res.breakdown.niche_relevance > 0
+        assert not any("Nischenbezug" in w for w in res.quality_warnings)
     else:
         assert res.breakdown.niche_relevance == 0
+        assert any("Nischenbezug" in w for w in res.quality_warnings)
 
 
 if __name__ == "__main__":

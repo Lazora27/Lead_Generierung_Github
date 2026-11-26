@@ -201,22 +201,26 @@ class PartnershipIntentScorer:
         )
         total_score = breakdown.total
 
-        # Apply legal/quality caps before threshold classification so category always matches total_score (OBJ-2).
-        if score_collab < 10 and score_email < 15:
-            total_score = min(total_score, max(0, self.thresholds.yellow_min_score - 1))
-        elif score_niche == 0 or score_collab < 20 or score_email < 15:
-            total_score = min(total_score, max(0, self.thresholds.green_min_score - 1))
+        # Collect non-blocking quality/relevance warnings without altering total_score or OBJ-2 thresholds.
+        quality_warnings: List[str] = []
+        if score_niche == 0:
+            quality_warnings.append("Kein eindeutiger Finanz-/Trading-Nischenbezug erkannt.")
+        if score_email < 15:
+            quality_warnings.append("Keine geschäftliche E-Mail-Adresse oder explizite E-Mail-Aufforderung erkannt.")
+        if score_collab < 20:
+            quality_warnings.append("Nur allgemeine oder schwache Kooperationseinladung erkannt.")
 
-        # 3. CATEGORIZATION & LEGAL JUSTIFICATION (strictly threshold-based on total_score)
+        # 3. CATEGORIZATION & LEGAL JUSTIFICATION (strictly threshold-based on total_score per OBJ-2)
         category = LegalCategory.RED
         outreach_angle = None
 
         if total_score >= self.thresholds.green_min_score:
             category = LegalCategory.GREEN
+            niche_note = " (Hinweis: Kein eindeutiger Finanz-/Trading-Nischenbezug.)" if score_niche == 0 else ""
             legal_justification = (
                 f"🟢 FREIGEGEBEN (Score: {total_score}/100): Der Creator lädt öffentlich und konkret zur Zusendung von "
                 f"Kooperationsangeboten per E-Mail ein. Eine Kontaktaufnahme mit maßgeschneiderten Daten/Content "
-                f"ist gem. § 7 Abs. 2 Nr. 2 UWG als mutmaßlich erwünscht begründbar."
+                f"ist gem. § 7 Abs. 2 Nr. 2 UWG als mutmaßlich erwünscht begründbar.{niche_note}"
             )
             outreach_angle = "Direkte Beantwortung der Einladung mit konkreten, kostenfreien Content-/Research-Daten."
         elif total_score >= self.thresholds.yellow_min_score:
@@ -247,6 +251,7 @@ class PartnershipIntentScorer:
             breakdown=breakdown,
             matched_phrases=matched_phrases,
             rejection_reasons=rejection_reasons,
+            quality_warnings=quality_warnings,
             recommended_outreach_angle=outreach_angle,
             legal_justification=legal_justification
         )
@@ -273,5 +278,6 @@ class PartnershipIntentScorer:
             "offer_scope_match": "DIRECT_MATCH" if res.score >= 65 else ("POSSIBLE_MATCH" if res.score >= 35 else "UNLIKELY"),
             "breakdown": res.breakdown.model_dump() if hasattr(res.breakdown, "model_dump") else res.breakdown.dict(),
             "justification": res.legal_justification,
-            "matched_phrases": res.matched_phrases
+            "matched_phrases": res.matched_phrases,
+            "quality_warnings": res.quality_warnings,
         }

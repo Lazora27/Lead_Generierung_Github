@@ -71,6 +71,7 @@ class ScoringResult(BaseModel):
     breakdown: IntentScoreBreakdown
     matched_phrases: List[str] = Field(default_factory=list)
     rejection_reasons: List[str] = Field(default_factory=list)
+    quality_warnings: List[str] = Field(default_factory=list)
     recommended_outreach_angle: Optional[str] = None
     legal_justification: str
 

@@ -5,6 +5,7 @@ Extracts finance, trading, and quant creators, structured profile metadata field
 HTML-cleaned bio notes, business emails, and partnership invitations.
 """
 import uuid
+import re
 import urllib.request
 import urllib.parse
 import json
@@ -81,6 +82,51 @@ class MastodonDiscoveryAdapter:
 
         return []
 
+    @staticmethod
+    def _as_bool(value: Any) -> bool:
+        """Normalizes Mastodon boolean-like API fields defensively."""
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            return value != 0
+        if isinstance(value, str):
+            return value.strip().lower() in {"true", "1", "yes"}
+        return False
+
+    @classmethod
+    def _is_automated_account(
+        cls,
+        account_data: Dict[str, Any],
+        combined_bio: str = "",
+    ) -> bool:
+        """
+        Detects automated/bot/group Mastodon accounts even when the `bot` flag is omitted.
+        """
+        if cls._as_bool(account_data.get("bot")) or cls._as_bool(account_data.get("group")):
+            return True
+
+        acct = (account_data.get("acct") or account_data.get("username") or "").strip().lower()
+        local_handle = acct.lstrip("@").split("@", 1)[0]
+        if local_handle and re.search(
+            r'(?:^|[_\-.])bot(?:$|[_\-.0-9])|(?:news|price|alert|feed|rss|crypto|btc|eth|stock|market|auto|trading)bot$',
+            local_handle,
+        ):
+            return True
+
+        display_name = (account_data.get("display_name") or "").strip().lower()
+        if display_name and re.search(r'\bbot\b', display_name):
+            return True
+
+        bio_lower = combined_bio.lower()
+        if bio_lower and re.search(
+            r'\b(automated (?:account|bot|feed|posts?|alerts?)|this is a bot|i am a bot|'
+            r'bot account|unofficial bot|rss (?:feed|bot)|mirror bot|auto[- ]?posted)\b',
+            bio_lower,
+        ):
+            return True
+
+        return False
+
     def extract_account_bundle(
         self,
         account_data: Dict[str, Any],
@@ -89,9 +135,11 @@ class MastodonDiscoveryAdapter:
     ) -> Optional[FullCreatorProfileBundle]:
         """
         Transforms a raw Mastodon account JSON object into a FullCreatorProfileBundle.
-        Filters out automated bot accounts by default to reduce lead noise.
+        Filters out automated bot/group accounts by default to reduce lead noise.
         """
-        if skip_bots and account_data.get("bot", False):
+        if skip_bots and (
+            self._as_bool(account_data.get("bot")) or self._as_bool(account_data.get("group"))
+        ):
             return None
 
         native_id = str(account_data.get("id") or "")
@@ -113,6 +161,8 @@ class MastodonDiscoveryAdapter:
                 fields_parts.append(f"{f_name}: {f_val}".strip(": "))
 
         combined_bio = "\n".join(filter(None, [note_text, *fields_parts]))
+        if skip_bots and self._is_automated_account(account_data, combined_bio=combined_bio):
+            return None
 
         existing_creator_id = self.repo.find_creator_by_platform_id("MASTODON", native_id)
         creator_id = existing_creator_id or str(uuid.uuid4())

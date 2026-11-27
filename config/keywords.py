@@ -30,11 +30,15 @@ SEARCH_KEYWORDS: List[str] = [
 # 2. Target Niches to combine with search keywords (especially Trading, Prop Trading, Finance, B2B)
 NICHE_KEYWORDS: Dict[str, List[str]] = {
     "trading": [
-        "Trading", "Prop Trading", "Forex", "Day Trading", "Futures",
-        "Stock Trading", "Crypto", "Financial Markets", "Technical Analysis", "Algorithmic Trading"
+        "Trading", "Prop Trading", "Prop Firm", "FTMO", "Topstep", "Apex Trader",
+        "Funded", "Fremdkapital", "Forex", "Day Trading", "Futures", "Orderflow",
+        "Order Flow", "Stock Trading", "Crypto", "Financial Markets",
+        "Technical Analysis", "Algorithmic Trading", "Backtesting", "Quant",
+        "MQL5", "PineScript"
     ],
     "finance": [
-        "Personal Finance", "Fintech", "Investing", "Passive Income", "Financial Education"
+        "Personal Finance", "Fintech", "Investing", "Passive Income", "Financial Education",
+        "Börse", "Aktien", "Finanzen"
     ],
     "business_b2b": [
         "B2B", "SaaS", "Creator Economy", "Marketing", "Business Podcasts"

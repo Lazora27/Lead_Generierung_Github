@@ -109,6 +109,17 @@
         }
         .btn-filter:hover { background: var(--surface-hover); color: var(--text-main); }
         .btn-filter.active { background: var(--accent); color: white; border-color: var(--accent); }
+        .session-select {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            color: var(--text-main);
+            padding: 8px 12px;
+            border-radius: 8px;
+            font-size: 13px;
+            outline: none;
+            cursor: pointer;
+        }
+        .session-select:focus { border-color: var(--accent); }
 
         .table-wrap {
             background: var(--surface);
@@ -171,7 +182,7 @@
             z-index: 1000;
             visibility: hidden;
             opacity: 0;
-            transition: all 0.2s;
+            transition: opacity 0.2s;
         }
         .modal-overlay.active { visibility: visible; opacity: 1; }
         .modal-content {
@@ -206,7 +217,11 @@
             <h1>🛡️ Partnership Intent & Compliance Engine</h1>
             <p>Rechtssichere B2B-Kooperationsakquise nach § 7 Abs. 2 Nr. 2 UWG · 100-Punkte Audit-Modell</p>
         </div>
-        <div>
+        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">
+            <select id="telemetrySessionSelect" class="session-select" aria-label="Discovery Session" onchange="onTelemetrySessionChange()">
+                <option value="">Aktuellste Session</option>
+            </select>
+            <span id="telemetrySessionHint" style="display:none; font-size:12px; color:#fbbf24;" role="status" aria-live="polite" aria-atomic="true"></span>
             <button class="btn-filter active" onclick="loadSampleData()">🔄 Daten aktualisieren</button>
         </div>
     </header>
@@ -233,6 +248,9 @@
             <div class="val" id="stat-avg">0</div>
         </div>
     </div>
+
+    <div id="truncationBanner" style="display:none; margin-bottom:16px; padding:12px 16px; border-radius:10px; border:1px solid rgba(245, 158, 11, 0.4); background:rgba(245, 158, 11, 0.12); color:#fbbf24; font-size:13px;"></div>
+    <div id="dataSourceHint" role="status" aria-live="polite" aria-atomic="true" style="display:none; margin-bottom:16px; padding:10px 14px; border-radius:10px; border:1px solid rgba(56, 189, 248, 0.35); background:rgba(56, 189, 248, 0.1); color:#7dd3fc; font-size:13px;"></div>
 
     <div class="controls">
         <div class="search-box">
@@ -267,11 +285,11 @@
 </div>
 
 <!-- Audit Modal -->
-<div class="modal-overlay" id="auditModal">
+<div class="modal-overlay" id="auditModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" tabindex="-1">
     <div class="modal-content">
         <div class="modal-header">
             <h3 id="modalTitle">Audit-Nachweis (§ 7 UWG)</h3>
-            <button class="modal-close" onclick="closeModal()">&times;</button>
+            <button class="modal-close" type="button" aria-label="Dialog schließen" onclick="closeModal()">&times;</button>
         </div>
         <div id="modalBody"></div>
     </div>
@@ -280,16 +298,213 @@
 <script>
 let leadsData = [];
 let currentCategory = 'ALL';
+let lastFocusedElement = null;
 
-async function loadSampleData() {
+function setTelemetrySessionHint(message) {
+    const hint = document.getElementById('telemetrySessionHint');
+    if (!hint) return;
+    if (message) {
+        hint.textContent = message;
+        hint.style.display = 'inline';
+    } else {
+        hint.textContent = '';
+        hint.style.display = 'none';
+    }
+}
+
+function setDataSourceHint(message) {
+    const hint = document.getElementById('dataSourceHint');
+    if (!hint) return;
+    if (message) {
+        hint.textContent = message;
+        hint.style.display = 'block';
+    } else {
+        hint.textContent = '';
+        hint.style.display = 'none';
+    }
+}
+
+async function loadTelemetrySessions() {
+    const select = document.getElementById('telemetrySessionSelect');
+    if (!select) return;
+    let res;
     try {
-        const res = await fetch('../data/leads.json');
-        if (res.ok) {
-            leadsData = await res.json();
-            render();
+        res = await fetch('/api/telemetry/sessions');
+    } catch (e) {
+        setTelemetrySessionHint('Sessions nicht verfügbar (Offline-Modus)');
+        return;
+    }
+    if (!res) {
+        setTelemetrySessionHint('Sessions nicht verfügbar (Keine Server-Antwort)');
+        return;
+    }
+    if (!res.ok) {
+        if (res.status === 0) {
+            setTelemetrySessionHint('Sessions nicht verfügbar (Netzwerk-/CORS-Blockade)');
+        } else if (res.status === 404) {
+            setTelemetrySessionHint('Sessions-Endpunkt nicht verfügbar (404 · statischer Modus)');
+        } else if (typeof res.status === 'number' && res.status >= 500) {
+            setTelemetrySessionHint(`Sessions-Abruf fehlgeschlagen (Serverfehler HTTP ${res.status})`);
+        } else if (typeof res.status === 'number') {
+            setTelemetrySessionHint(`Sessions nicht verfügbar (HTTP ${res.status})`);
+        } else {
+            setTelemetrySessionHint('Sessions nicht verfügbar (Fallback-Modus)');
+        }
+        return;
+    }
+    let data;
+    try {
+        data = await res.json();
+    } catch (e) {
+        setTelemetrySessionHint('Sessions-Antwort ungültig (JSON-Fehler)');
+        return;
+    }
+    if (!data || typeof data !== 'object' || !Array.isArray(data.sessions)) {
+        setTelemetrySessionHint('Sessions-Format ungültig (Fallback-Modus)');
+        return;
+    }
+    const sessions = data.sessions;
+    const previousValue = select.value || '';
+    select.innerHTML = '';
+    const defaultOpt = document.createElement('option');
+    defaultOpt.value = '';
+    defaultOpt.textContent = 'Aktuellste Session';
+    select.appendChild(defaultOpt);
+    for (const sid of sessions) {
+        if (typeof sid !== 'string' || !sid) continue;
+        const opt = document.createElement('option');
+        opt.value = sid;
+        opt.textContent = sid;
+        select.appendChild(opt);
+    }
+    select.value = sessions.includes(previousValue) ? previousValue : '';
+    if (sessions.length === 0) {
+        setTelemetrySessionHint('Keine Discovery-Sessions gespeichert');
+    } else {
+        setTelemetrySessionHint('');
+    }
+}
+
+async function onTelemetrySessionChange() {
+    await loadDiscoveryTelemetry();
+}
+
+async function loadDiscoveryTelemetry() {
+    const banner = document.getElementById('truncationBanner');
+    if (!banner) return;
+    const select = document.getElementById('telemetrySessionSelect');
+    const effectiveSessionId = select ? select.value : '';
+    try {
+        let res = null;
+        const apiUrl = effectiveSessionId
+            ? `/api/telemetry?session_id=${encodeURIComponent(effectiveSessionId)}`
+            : '/api/telemetry';
+        try {
+            res = await fetch(apiUrl);
+        } catch(e) {
+            res = null;
+        }
+        if ((!res || !res.ok) && !effectiveSessionId) {
+            res = await fetch('../data/discovery_telemetry.json');
+        }
+        if (!res || !res.ok) {
+            banner.style.display = 'none';
             return;
         }
+        const telemetry = await res.json();
+        if (telemetry && telemetry.pagination_truncated) {
+            const rawEntries = Array.isArray(telemetry.truncated_platforms) ? telemetry.truncated_platforms : [];
+            const entries = rawEntries.filter(e => Object.prototype.toString.call(e) === '[object Object]');
+            const details = entries.map(e => {
+                const parts = [e.platform || 'UNKNOWN'];
+                if (e.max_pages != null) parts.push(`max_pages=${e.max_pages}`);
+                if (e.limit != null) parts.push(`limit=${e.limit}`);
+                if (e.collected != null) parts.push(`collected=${e.collected}`);
+                return parts.join(' ');
+            }).join(' · ');
+            const suffix = details ? `: ${details}` : '';
+            banner.textContent = `⚠ Pagination-Limit erreicht (${entries.length} gekürzt)${suffix}`;
+            banner.style.display = 'block';
+        } else {
+            banner.style.display = 'none';
+            banner.textContent = '';
+        }
     } catch(e) {}
+}
+
+function extractLeadsArray(payload) {
+    if (Array.isArray(payload)) return payload;
+    if (payload && Array.isArray(payload.leads)) return payload.leads;
+    return null;
+}
+
+async function fetchLeadsSource(url) {
+    let res;
+    try {
+        res = await fetch(url);
+    } catch (e) {
+        if (e && e.name === 'AbortError') {
+            return { leads: null, error: 'Timeout', kind: 'timeout' };
+        }
+        return { leads: null, error: 'Netzwerkfehler', kind: 'network' };
+    }
+    if (!res) {
+        return { leads: null, error: 'keine Antwort', kind: 'network' };
+    }
+    if (!res.ok) {
+        if (res.status === 0) {
+            return { leads: null, error: 'Netzwerk-/CORS-Blockade', kind: 'network' };
+        }
+        if (typeof res.status === 'number') {
+            const kind = res.status >= 500 ? 'server' : (res.status === 404 ? 'not_found' : 'http');
+            return { leads: null, error: `HTTP ${res.status}`, kind };
+        }
+        return { leads: null, error: 'keine Antwort', kind: 'http' };
+    }
+    let payload;
+    try {
+        payload = await res.json();
+    } catch (e) {
+        return { leads: null, error: 'JSON-Fehler', kind: 'json' };
+    }
+    const leads = extractLeadsArray(payload);
+    if (!leads) {
+        return { leads: null, error: 'ungültiges Format', kind: 'format' };
+    }
+    return { leads, error: null, kind: 'ok' };
+}
+
+function buildFallbackDataSourceHint(primary, secondary) {
+    const netKinds = new Set(['network', 'timeout']);
+    let detail = 'integrierte Demodaten aktiv.';
+    if (netKinds.has(primary.kind) && netKinds.has(secondary.kind)) {
+        detail = 'Netzwerk-/Verbindungsproblem; integrierte Demodaten aktiv.';
+    } else if (primary.kind === 'server' || secondary.kind === 'server') {
+        detail = 'Serverfehler beim Laden; integrierte Demodaten aktiv.';
+    } else if (secondary.kind === 'json' || secondary.kind === 'format') {
+        detail = 'Fallback-Datei fehlerhaft; integrierte Demodaten aktiv.';
+    }
+    return `Live-Daten nicht verfügbar (1. Primärquelle /api/leads: ${primary.error} · 2. Sekundärquelle ../data/leads.json: ${secondary.error}) – ${detail}`;
+}
+
+async function loadSampleData() {
+    await loadTelemetrySessions();
+    await loadDiscoveryTelemetry();
+    const primary = await fetchLeadsSource('/api/leads');
+    if (primary.leads) {
+        leadsData = primary.leads;
+        setDataSourceHint('');
+        render();
+        return;
+    }
+    const secondary = await fetchLeadsSource('../data/leads.json');
+    if (secondary.leads) {
+        leadsData = secondary.leads;
+        setDataSourceHint('');
+        render();
+        return;
+    }
+    setDataSourceHint(buildFallbackDataSourceHint(primary, secondary));
     
     // Fallback sample data representing the exact criteria from the prompt
     leadsData = [
@@ -397,7 +612,7 @@ function updateStats() {
     const green = leadsData.filter(x => x.legal_category === 'GREEN').length;
     const yellow = leadsData.filter(x => x.legal_category === 'YELLOW').length;
     const red = leadsData.filter(x => x.legal_category === 'RED').length;
-    const avg = total > 0 ? (leadsData.reduce((a, b) => a + b.partnership_intent_score, 0) / total).toFixed(1) : 0;
+    const avg = total > 0 ? (leadsData.reduce((a, b) => a + (Number(b.partnership_intent_score) || 0), 0) / total).toFixed(1) : 0;
 
     document.getElementById('stat-total').innerText = total;
     document.getElementById('stat-green').innerText = green;
@@ -408,32 +623,38 @@ function updateStats() {
 
 function setCategoryFilter(cat, btn) {
     currentCategory = cat;
-    document.querySelectorAll('.btn-filter').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
+    document.querySelectorAll('.btn-filter[data-filter]').forEach(b => b.classList.remove('active'));
+    if (btn && btn.classList) btn.classList.add('active');
     filterData();
 }
 
 function filterData() {
-    const term = document.getElementById('searchInput').value.toLowerCase();
+    const searchEl = document.getElementById('searchInput');
+    const term = searchEl ? String(searchEl.value || '').toLowerCase() : '';
     const tbody = document.getElementById('tableBody');
+    if (!tbody) return;
     tbody.innerHTML = '';
 
     const filtered = leadsData.filter(l => {
         const matchCat = currentCategory === 'ALL' || l.legal_category === currentCategory;
         const matchTerm = !term ||
-            l.creator_name.toLowerCase().includes(term) ||
-            l.business_email.toLowerCase().includes(term) ||
-            l.partnership_statement.toLowerCase().includes(term);
+            (l.creator_name || '').toLowerCase().includes(term) ||
+            (l.business_email || '').toLowerCase().includes(term) ||
+            (l.partnership_statement || '').toLowerCase().includes(term);
         return matchCat && matchTerm;
     });
 
     filtered.forEach(lead => {
         const tr = document.createElement('tr');
-        
+        const score = Number.isFinite(Number(lead.partnership_intent_score))
+            ? Number(lead.partnership_intent_score)
+            : 0;
+        const safeIdArg = escapeHtml(JSON.stringify(lead.id ?? null));
+
         // Score Pill
         let scoreClass = 'low';
-        if (lead.partnership_intent_score >= 65) scoreClass = 'high';
-        else if (lead.partnership_intent_score >= 35) scoreClass = 'mid';
+        if (score >= 65) scoreClass = 'high';
+        else if (score >= 35) scoreClass = 'mid';
 
         // Badge
         let badgeHtml = '';
@@ -442,7 +663,7 @@ function filterData() {
         else badgeHtml = `<span class="badge red">🔴 Blockiert</span>`;
 
         tr.innerHTML = `
-            <td><span class="score-pill ${scoreClass}">${lead.partnership_intent_score}</span></td>
+            <td><span class="score-pill ${scoreClass}">${score}</span></td>
             <td>${badgeHtml}</td>
             <td><strong>${escapeHtml(lead.creator_name)}</strong></td>
             <td><span style="color:var(--text-muted)">${escapeHtml(lead.platform)}</span></td>
@@ -451,25 +672,38 @@ function filterData() {
                 "${escapeHtml(lead.partnership_statement)}"
             </td>
             <td>
-                <button class="btn-action" onclick="showAuditModal(${lead.id})">🔍 Nachweis</button>
+                <button class="btn-action" onclick="showAuditModal(${safeIdArg})">🔍 Nachweis</button>
             </td>
         `;
         tbody.appendChild(tr);
     });
 }
 
+function safeHttpUrl(url) {
+    if (typeof url !== 'string') return '#';
+    const trimmed = url.trim();
+    return /^https?:\/\//i.test(trimmed) ? trimmed : '#';
+}
+
 function showAuditModal(leadId) {
-    const lead = leadsData.find(x => x.id === leadId);
+    const targetId = leadId ?? null;
+    const lead = leadsData.find(x => (x.id ?? null) === targetId);
     if (!lead) return;
 
-    document.getElementById('modalTitle').innerText = `Compliance-Akte: ${lead.creator_name}`;
+    lastFocusedElement = (typeof document !== 'undefined' && document.activeElement)
+        ? document.activeElement
+        : null;
+
+    document.getElementById('modalTitle').innerText = `Compliance-Akte: ${lead.creator_name || ''}`;
     const body = document.getElementById('modalBody');
+    const score = Number(lead.partnership_intent_score) || 0;
+    const safeUrl = safeHttpUrl(lead.source_url);
     body.innerHTML = `
         <div class="audit-section">
             <div class="audit-label">Status & Intent Score</div>
             <div class="audit-value" style="display:flex; gap:12px; align-items:center;">
-                <span class="score-pill ${lead.partnership_intent_score >= 65 ? 'high' : (lead.partnership_intent_score >= 35 ? 'mid' : 'low')}">${lead.partnership_intent_score}/100</span>
-                <strong>Kategorie: ${lead.legal_category}</strong> · Review: <em>${lead.legal_review_status}</em>
+                <span class="score-pill ${score >= 65 ? 'high' : (score >= 35 ? 'mid' : 'low')}">${score}/100</span>
+                <strong>Kategorie: ${escapeHtml(lead.legal_category)}</strong> · Review: <em>${escapeHtml(lead.legal_review_status)}</em>
             </div>
         </div>
 
@@ -489,7 +723,7 @@ function showAuditModal(leadId) {
             <div class="audit-label">Herkunft & E-Mail</div>
             <div class="audit-value">
                 <strong>E-Mail:</strong> <code>${escapeHtml(lead.business_email)}</code><br>
-                <strong>Quelle:</strong> <a href="${escapeHtml(lead.source_url)}" target="_blank" style="color:var(--accent); text-decoration:none;">${escapeHtml(lead.source_url)}</a><br>
+                <strong>Quelle:</strong> <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent); text-decoration:none;">${escapeHtml(lead.source_url)}</a><br>
                 <strong>Erfasst am:</strong> ${escapeHtml(lead.discovery_date)}
             </div>
         </div>
@@ -499,16 +733,108 @@ function showAuditModal(leadId) {
             <div class="audit-value">${escapeHtml(lead.notes || 'Keine zusätzlichen Notizen.')}</div>
         </div>
     `;
-    document.getElementById('auditModal').classList.add('active');
+    const modal = document.getElementById('auditModal');
+    if (modal) {
+        modal.classList.add('active');
+        void modal.offsetWidth;
+        const closeBtn = typeof modal.querySelector === 'function'
+            ? modal.querySelector('.modal-close')
+            : null;
+        if (closeBtn && typeof closeBtn.focus === 'function') {
+            closeBtn.focus();
+        } else if (typeof modal.focus === 'function') {
+            modal.focus();
+        }
+    }
 }
 
 function closeModal() {
-    document.getElementById('auditModal').classList.remove('active');
+    const modal = document.getElementById('auditModal');
+    if (modal) modal.classList.remove('active');
+    if (lastFocusedElement && typeof lastFocusedElement.focus === 'function') {
+        lastFocusedElement.focus();
+    }
+    lastFocusedElement = null;
+}
+
+const MODAL_FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function getModalFocusableElements(modal) {
+    if (!modal || typeof modal.querySelectorAll !== 'function') return [];
+    return Array.from(modal.querySelectorAll(MODAL_FOCUSABLE_SELECTOR)).filter(el => {
+        if (!el || el.disabled || el.hidden || el.inert) return false;
+        if (typeof el.closest === 'function' && (el.closest('[hidden]') || el.closest('[inert]'))) return false;
+        let cur = el;
+        while (cur && cur !== modal) {
+            if (cur.hidden || cur.inert) return false;
+            if (typeof getComputedStyle === 'function' && typeof Element !== 'undefined' && cur instanceof Element) {
+                const style = getComputedStyle(cur);
+                if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return false;
+            }
+            cur = cur.parentElement;
+        }
+        return true;
+    });
+}
+
+function handleAuditModalKeydown(event) {
+    if (!event) return;
+    const modal = document.getElementById('auditModal');
+    if (!modal || !modal.classList || !modal.classList.contains('active')) return;
+
+    if (event.key === 'Escape') {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        closeModal();
+        return;
+    }
+
+    if (event.key === 'Tab') {
+        const focusables = getModalFocusableElements(modal);
+        if (focusables.length === 0) {
+            if (typeof event.preventDefault === 'function') event.preventDefault();
+            if (typeof modal.focus === 'function') modal.focus();
+            return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = typeof document !== 'undefined' ? document.activeElement : null;
+
+        if (event.shiftKey) {
+            if (active === first || active === modal || !focusables.includes(active)) {
+                if (typeof event.preventDefault === 'function') event.preventDefault();
+                if (typeof last.focus === 'function') last.focus();
+            }
+        } else {
+            if (active === last || !focusables.includes(active)) {
+                if (typeof event.preventDefault === 'function') event.preventDefault();
+                if (typeof first.focus === 'function') first.focus();
+            }
+        }
+    }
+}
+
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('keydown', handleAuditModalKeydown);
+    const auditModalEl = typeof document.getElementById === 'function'
+        ? document.getElementById('auditModal')
+        : null;
+    if (auditModalEl && typeof auditModalEl.addEventListener === 'function') {
+        auditModalEl.addEventListener('click', (event) => {
+            if (event && event.target === auditModalEl) {
+                closeModal();
+            }
+        });
+    }
 }
 
 function escapeHtml(str) {
-    if (!str) return '';
-    return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
 }
 
 window.onload = loadSampleData;

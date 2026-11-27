@@ -8,9 +8,12 @@ import uuid
 import re
 import urllib.request
 import urllib.parse
+import urllib.error
 import json
 import logging
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Callable, Tuple
+
+from discovery.pagination import paginate_search_results
 
 from core.models_master import (
     FullCreatorProfileBundle,
@@ -28,7 +31,8 @@ from core.models_master import (
 )
 from database.storage_master import MasterLeadRepository
 from core.intent_scorer import PartnershipIntentScorer
-from scrapers.text_analyzer import extract_emails, clean_email
+from scrapers.text_analyzer import extract_emails, clean_email, TextAnalyzer
+from intelligence.topic_classifier import TopicClassifier
 
 logger = logging.getLogger("RedditAdapter")
 
@@ -39,32 +43,87 @@ class RedditDiscoveryAdapter:
     """
 
     SEARCH_ENDPOINT = "https://www.reddit.com/subreddits/search.json"
+    MAX_PAGE_LIMIT = 100
+    MAX_SEARCH_PAGES = 25
 
-    def __init__(self, repo: Optional[MasterLeadRepository] = None):
+    def __init__(
+        self,
+        repo: Optional[MasterLeadRepository] = None,
+        http_fetcher: Optional[Callable[[str, Dict[str, str]], Tuple[Optional[Dict[str, Any]], bool]]] = None,
+    ):
         self.repo = repo or MasterLeadRepository()
         self.scorer = PartnershipIntentScorer()
+        self.http_fetcher = http_fetcher
 
-    def search_subreddits(self, query: str, limit: int = 10) -> List[Dict[str, Any]]:
-        """
-        Searches Reddit communities using the public JSON endpoint.
-        """
-        encoded = urllib.parse.quote(query)
-        url = f"{self.SEARCH_ENDPOINT}?q={encoded}&limit={limit}"
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 OmniLeadResearch/1.0"
-        }
+    def _get_json(self, url: str, headers: Dict[str, str]) -> Tuple[Optional[Dict[str, Any]], bool]:
+        if self.http_fetcher is not None:
+            return self.http_fetcher(url, headers)
         req = urllib.request.Request(url, headers=headers)
-
         try:
             with urllib.request.urlopen(req, timeout=10) as resp:
                 if resp.status == 200:
-                    data = json.loads(resp.read().decode('utf-8'))
-                    children = data.get("data", {}).get("children", [])
-                    return [c.get("data", {}) for c in children]
+                    return json.loads(resp.read().decode("utf-8")), False
+                return None, False
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                logger.warning("Reddit API rate limit (HTTP 429). Stopping.")
+                return None, True
+            logger.error(f"Reddit HTTP error {e.code}: {e}")
+            return None, False
         except Exception as e:
-            logger.error(f"Error querying Reddit search for '{query}': {e}")
+            logger.error(f"Error querying Reddit search: {e}")
+            return None, False
 
-        return []
+    def search_subreddits(
+        self,
+        query: str,
+        limit: int = 10,
+        on_truncated: Optional[Callable[[int, int, int], None]] = None,
+    ) -> List[Dict[str, Any]]:
+        """
+        Searches Reddit communities using the public JSON endpoint,
+        paginating via `after` cursor up to `limit`.
+        """
+        if limit <= 0:
+            return []
+
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 OmniLeadResearch/1.0"
+        }
+        cursor_state: Dict[str, Any] = {"after": None, "done": False}
+
+        def fetch_page(_page: int, _offset: int, page_limit: int) -> Tuple[Optional[List[Any]], bool]:
+            if cursor_state["done"]:
+                return [], False
+            params: Dict[str, Any] = {"q": query, "limit": page_limit}
+            if cursor_state["after"]:
+                params["after"] = cursor_state["after"]
+            url = f"{self.SEARCH_ENDPOINT}?{urllib.parse.urlencode(params)}"
+            data, rate_limited = self._get_json(url, headers)
+            if rate_limited or data is None:
+                return None, rate_limited
+            payload = data.get("data")
+            if not isinstance(payload, dict):
+                return None, False
+            children = payload.get("children")
+            if not isinstance(children, list):
+                return None, False
+            items = [c.get("data", {}) for c in children if isinstance(c, dict)]
+            after = payload.get("after")
+            if isinstance(after, str) and after:
+                cursor_state["after"] = after
+            else:
+                cursor_state["done"] = True
+            return items, False
+
+        return paginate_search_results(
+            limit=limit,
+            max_page_size=self.MAX_PAGE_LIMIT,
+            max_pages=self.MAX_SEARCH_PAGES,
+            fetch_page=fetch_page,
+            item_key=lambda s: str(s["id"]) if s.get("id") is not None else s.get("name"),
+            on_truncated=on_truncated,
+        )
 
     def get_subreddit_about(self, subreddit_name: str) -> Optional[Dict[str, Any]]:
         """
@@ -138,7 +197,7 @@ class RedditDiscoveryAdapter:
         # 4. Contacts & Email Extraction
         contacts = []
         raw_emails = extract_emails(description)
-        for e in raw_emails:
+        for idx, e in enumerate(raw_emails):
             ce = clean_email(e)
             if ce:
                 contacts.append(BusinessContactRecord(
@@ -147,7 +206,7 @@ class RedditDiscoveryAdapter:
                     contact_type="EMAIL",
                     contact_value=ce,
                     source_url=canonical_url,
-                    is_primary=True,
+                    is_primary=(idx == 0),
                     email_syntax_valid=True,
                     contact_purpose="PARTNERSHIP"
                 ))
@@ -163,16 +222,19 @@ class RedditDiscoveryAdapter:
             contact_purpose="MODERATOR_INQUIRY"
         ))
 
+        primary_email = next((c.contact_value for c in contacts if c.contact_type == "EMAIL" and c.is_primary), None)
+
         # 5. Partnership Intent Scoring
-        intent_res = self.scorer.score_text(description)
+        intent_res = self.scorer.score_text(description, detected_email=primary_email)
+        statement, proof_snippet = TextAnalyzer.extract_normalized_statement_and_proof(description)
         invitation = None
         if intent_res["intent_score"] > 0:
             invitation = PartnershipInvitationRecord(
                 creator_id=creator_id,
                 account_id=account_id,
                 partnership_intent_detected=True,
-                invitation_statement=description[:250],
-                proof_snippet=description[:150],
+                invitation_statement=statement,
+                proof_snippet=proof_snippet,
                 source_url=canonical_url,
                 partnership_type="Community Collaboration / AMA",
                 partnership_intent_score=intent_res["intent_score"],
@@ -197,10 +259,13 @@ class RedditDiscoveryAdapter:
             lead_tier=LeadTier.TIER_A if subscribers > 50000 else LeadTier.TIER_B
         )
 
+        topics = TopicClassifier.classify(creator_id, f"{title} {description}")
+
         bundle = FullCreatorProfileBundle(
             creator=creator,
             account=account,
             performance=perf,
+            topics=topics,
             contacts=contacts,
             invitation=invitation,
             legal_review=legal,

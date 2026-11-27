@@ -2,10 +2,13 @@
 Command Line Interface for the Partnership Intent & Compliance Engine.
 """
 import argparse
+import json
 import sys
 import webbrowser
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
+from typing import Any, Dict, Optional
+from urllib.parse import parse_qs, urlparse
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
@@ -164,6 +167,35 @@ def cmd_discover_batch(category: str = "PROP_TRADING", max_queries: int = 3, res
     cmd_master_stats()
 
 
+def _print_truncation_warning(res: Dict[str, Any]) -> None:
+    """Prints a CLI warning when discovery pagination was truncated by max_pages."""
+    telemetry = res.get("telemetry") or {}
+    if not telemetry.get("pagination_truncated"):
+        return
+    entries = [
+        entry
+        for entry in (telemetry.get("truncated_platforms") or [])
+        if isinstance(entry, dict)
+    ]
+    platforms = sorted({entry.get("platform") or "UNKNOWN" for entry in entries})
+    platform_str = ", ".join(platforms) if platforms else "unbekannt"
+    detail_parts = []
+    for entry in entries:
+        meta = []
+        if entry.get("max_pages") is not None:
+            meta.append(f"max_pages={entry['max_pages']}")
+        if entry.get("limit") is not None:
+            meta.append(f"limit={entry['limit']}")
+        if entry.get("collected") is not None:
+            meta.append(f"collected={entry['collected']}")
+        if meta:
+            detail_parts.append(f"{entry.get('platform') or 'UNKNOWN'} ({', '.join(meta)})")
+    detail_str = f" — Details: {'; '.join(detail_parts)}" if detail_parts else ""
+    console.print(
+        f"[yellow]⚠ Pagination-Limit erreicht ({len(entries)} gekürzt; gekürzte Plattformen: {platform_str}){detail_str}.[/]"
+    )
+
+
 def cmd_discover_universal(query: str, limit: int = 5):
     console.print(f"[cyan]🚀 Starte Universal Multi-Platform Discovery für: '[bold]{query}[/]' (Limit: {limit} je Plattform)...[/]")
     engine = UniversalDiscoveryEngine()
@@ -173,6 +205,7 @@ def cmd_discover_universal(query: str, limit: int = 5):
         f"Erfasst: {res['raw_results_discovered']} Roh-Kandidaten, {res['new_creators_persisted']} neue Creator, "
         f"{res['contacts_found']} Kontakte, {res['partnership_invitations_found']} Kooperations-Hinweise."
     )
+    _print_truncation_warning(res)
     cmd_master_stats()
 
 
@@ -185,16 +218,20 @@ def cmd_discover_brand_matrix(brands: int = 5, limit: int = 5):
         f"{res['queries_executed']} Abfragen ausgeführt, {res['total_new_creators']} neue Creator, "
         f"{res['total_contacts']} Kontakte erfasst."
     )
+    _print_truncation_warning(res)
     cmd_master_stats()
 
 
-def cmd_export_master():
+def cmd_export_master(session_id: Optional[str] = None):
     console.print("[cyan]📊 Generiere Master Excel Workbook und CSV...[/]")
     exporter = MasterExporter()
-    excel_path = exporter.export_excel()
+    excel_path = exporter.export_excel(session_id=session_id)
     csv_path = exporter.export_csv()
+    telemetry_path = exporter.export_telemetry_json(session_id=session_id)
     console.print(f"[bold green]✓ Excel Workbook erstellt:[/] {excel_path}")
     console.print(f"[bold green]✓ Flat CSV erstellt:[/] {csv_path}")
+    if telemetry_path is not None:
+        console.print(f"[bold green]✓ Discovery Telemetry JSON erstellt:[/] {telemetry_path}")
 
 
 def cmd_test_statement(statement: str, email: str = "partner@example.com"):
@@ -317,9 +354,14 @@ def cmd_export():
     
     n_json = repo.export_to_json(json_path)
     n_csv = repo.export_to_csv(csv_path)
+    telemetry_json = MasterExporter().export_telemetry_json(
+        default_settings.data_dir / "discovery_telemetry.json"
+    )
 
     console.print(f"[green]✓ Exportiert: {n_json} Leads nach {json_path}[/]")
     console.print(f"[green]✓ Exportiert: {n_csv} Leads nach {csv_path}[/]")
+    if telemetry_json is not None:
+        console.print(f"[green]✓ Exportiert: Discovery-Telemetrie nach {telemetry_json}[/]")
 
 
 def cmd_optout(email: str):
@@ -336,23 +378,127 @@ def cmd_queries():
         console.print(f"[dim]{i:2d}.[/] {q}")
 
 
-def cmd_serve(port: int = 8088):
-    cmd_export()
-    ui_dir = Path(__file__).parent / "ui"
-    
+def create_dashboard_handler(
+    ui_dir: Path,
+    repo: Optional[MasterLeadRepository] = None,
+    lead_repo: Optional[LeadRepository] = None,
+):
+    """Creates an HTTP request handler serving the dashboard UI and local telemetry/leads API."""
+    telemetry_repo = repo or MasterLeadRepository()
+    leads_repository = lead_repo or LeadRepository()
+
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=str(ui_dir), **kwargs)
 
-    server = HTTPServer(("127.0.0.1", port), Handler)
-    url = f"http://127.0.0.1:{port}/dashboard.html"
+        def _send_json(self, status: int, payload: Dict[str, Any]):
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            parsed = urlparse(self.path)
+            if parsed.path == "/api/leads":
+                query = parse_qs(parsed.query)
+                raw_category = (query.get("category", [None])[0] or "").strip().upper()
+                category = None
+                if raw_category:
+                    try:
+                        category = LegalCategory(raw_category)
+                    except ValueError:
+                        self._send_json(400, {"error": "Invalid category", "category": raw_category})
+                        return
+
+                raw_min_score = query.get("min_score", [None])[0]
+                min_score = 0
+                if raw_min_score is not None and raw_min_score.strip() != "":
+                    try:
+                        min_score = int(raw_min_score.strip())
+                    except ValueError:
+                        self._send_json(400, {"error": "Invalid min_score", "min_score": raw_min_score})
+                        return
+                    if min_score < 0 or min_score > 100:
+                        self._send_json(400, {"error": "min_score must be between 0 and 100"})
+                        return
+
+                raw_limit = query.get("limit", [None])[0]
+                limit = 1000
+                if raw_limit is not None and raw_limit.strip() != "":
+                    try:
+                        limit = int(raw_limit.strip())
+                    except ValueError:
+                        self._send_json(400, {"error": "Invalid limit", "limit": raw_limit})
+                        return
+                    if limit < 1:
+                        self._send_json(400, {"error": "limit must be >= 1"})
+                        return
+
+                leads = leads_repository.list_leads(category=category, min_score=min_score, limit=limit)
+                payload = [lead.to_dict() for lead in leads]
+                self._send_json(200, {"leads": payload, "count": len(payload)})
+                return
+
+            if parsed.path == "/api/telemetry/sessions":
+                sessions = telemetry_repo.list_discovery_telemetry_sessions()
+                self._send_json(200, {"sessions": sessions})
+                return
+
+            if parsed.path == "/api/telemetry":
+                query = parse_qs(parsed.query)
+                raw_session_id = query.get("session_id", [None])[0]
+                session_id = raw_session_id.strip() if raw_session_id else None
+                telemetry = telemetry_repo.get_latest_discovery_telemetry(session_id=session_id)
+                if telemetry is None:
+                    if session_id:
+                        self._send_json(404, {"error": "Session not found", "session_id": session_id})
+                    else:
+                        self._send_json(200, {"pagination_truncated": False, "truncated_platforms": []})
+                    return
+                self._send_json(200, telemetry)
+                return
+
+            super().do_GET()
+
+    return Handler
+
+
+def _resolve_server_port(server: Any, default_port: int) -> int:
+    """Extracts a valid integer port (1-65535) from server.server_address, falling back to default_port."""
+    addr = getattr(server, "server_address", None)
+    if isinstance(addr, (tuple, list)) and len(addr) >= 2:
+        candidate = addr[1]
+        if isinstance(candidate, int) and not isinstance(candidate, bool) and 1 <= candidate <= 65535:
+            return candidate
+    return default_port
+
+
+def cmd_serve(port: int = 8088, open_browser: bool = True, server_factory=HTTPServer):
+    cmd_export()
+    ui_dir = Path(__file__).parent / "ui"
+    handler_cls = create_dashboard_handler(
+        ui_dir,
+        repo=MasterLeadRepository(),
+        lead_repo=LeadRepository(),
+    )
+
+    server = server_factory(("127.0.0.1", port), handler_cls)
+    actual_port = _resolve_server_port(server, port)
+    url = f"http://127.0.0.1:{actual_port}/dashboard.html"
     console.print(f"[bold green]🚀 Dashboard gestartet auf {url}[/]")
     console.print("[dim]Drücke Strg+C zum Beenden.[/]")
     try:
-        webbrowser.open(url)
+        if open_browser:
+            webbrowser.open(url)
         server.serve_forever()
     except KeyboardInterrupt:
         console.print("\n[yellow]Dashboard beendet.[/]")
+    finally:
+        if hasattr(server, "server_close"):
+            server.server_close()
 
 
 def cmd_overnight(hours: float = 16.0, min_delay: float = 8.0, max_delay: float = 16.0, export_interval: float = 30.0):
@@ -445,7 +591,8 @@ def main():
     p_bm.add_argument("--limit", type=int, default=5, help="Anzahl Resultate je Plattform & Brand")
 
     # export-master
-    subparsers.add_parser("export-master", help="Exportiert Master Excel Workbook (5 Reiter) und Flat CSV")
+    p_em = subparsers.add_parser("export-master", help="Exportiert Master Excel Workbook (5 Reiter) und Flat CSV")
+    p_em.add_argument("--session-id", type=str, default=None, help="Optionale Discovery Session-ID für Telemetrie-Export")
 
     # funnel
     subparsers.add_parser("funnel", help="Zeigt den visuellen Discovery Conversion Funnel und die Plattform-Effizienz-Matrix")
@@ -488,7 +635,7 @@ def main():
     elif args.command == "discover-brand-matrix":
         cmd_discover_brand_matrix(args.brands, args.limit)
     elif args.command == "export-master":
-        cmd_export_master()
+        cmd_export_master(session_id=args.session_id)
     elif args.command == "export":
         cmd_export()
     elif args.command == "queries":

@@ -204,6 +204,14 @@ PARTNERSHIP_DISCOVERY_MODIFIERS = [
     "kontakt impressum",
 ]
 
+PARTNERSHIP_DISCOVERY_MODIFIERS_BY_LANG: Dict[str, List[str]] = {
+    "en": PARTNERSHIP_DISCOVERY_MODIFIERS[:3],
+    "de": ["kooperationsanfragen", "offen für kooperationen", "geschäftliche anfragen"],
+    "es": ["colaboraciones", "propuestas comerciales", "contacto"],
+    "pt": ["parcerias", "contato comercial", "colaborações"],
+    "fr": ["partenariats", "contact professionnel", "collaborations"],
+}
+
 
 class KeywordIntelligenceEngine:
     """
@@ -257,7 +265,15 @@ class KeywordIntelligenceEngine:
             query += " AND t.language = ?"
             params.append(language)
 
-        query += " ORDER BY t.relevance_weight DESC, p.efficiency_score DESC"
+        query += """
+            ORDER BY (
+                CASE
+                    WHEN COALESCE(p.search_count, 0) >= ? THEN COALESCE(p.efficiency_score, 40.0)
+                    ELSE 40.0
+                END * 0.6 + t.relevance_weight * 20.0
+            ) DESC, t.relevance_weight DESC
+        """
+        params.append(self.MIN_SAMPLE_THRESHOLD)
 
         with self.repo._get_connection() as conn:
             cur = conn.cursor()
@@ -273,30 +289,40 @@ class KeywordIntelligenceEngine:
     ) -> List[Dict[str, Any]]:
         """
         Generates search queries for crawlers/extractors.
-        Combines domain keyword with high-intent partnership terms.
+        Combines domain keyword with language-appropriate high-intent partnership terms.
         """
         keywords = self.get_keywords(category=category, language=language)
-        queries = []
+        queries: List[Dict[str, Any]] = []
+        seen_queries = set()
 
         for kw in keywords[:limit]:
             term = kw["keyword_term"]
-            # Base query
-            queries.append({
-                "keyword_id": kw["keyword_id"],
-                "category": kw["parent_category"],
-                "query": term,
-                "type": "BASE"
-            })
+            kw_lang = (kw.get("language") or language or "en").lower()
+            if term not in seen_queries:
+                seen_queries.add(term)
+                queries.append({
+                    "keyword_id": kw["keyword_id"],
+                    "category": kw["parent_category"],
+                    "language": kw_lang,
+                    "query": term,
+                    "type": "BASE"
+                })
 
-            # Permutations with partnership triggers
             if with_intent_modifier:
-                for mod in PARTNERSHIP_DISCOVERY_MODIFIERS[:3]:
-                    queries.append({
-                        "keyword_id": kw["keyword_id"],
-                        "category": kw["parent_category"],
-                        "query": f'"{term}" "{mod}"',
-                        "type": "INTENT_FOCUSED"
-                    })
+                modifiers = PARTNERSHIP_DISCOVERY_MODIFIERS_BY_LANG.get(
+                    kw_lang, PARTNERSHIP_DISCOVERY_MODIFIERS[:3]
+                )
+                for mod in modifiers:
+                    q_str = f'"{term}" "{mod}"'
+                    if q_str not in seen_queries:
+                        seen_queries.add(q_str)
+                        queries.append({
+                            "keyword_id": kw["keyword_id"],
+                            "category": kw["parent_category"],
+                            "language": kw_lang,
+                            "query": q_str,
+                            "type": "INTENT_FOCUSED"
+                        })
 
         return queries
 

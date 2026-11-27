@@ -355,6 +355,17 @@ def cmd_serve(port: int = 8088):
         console.print("\n[yellow]Dashboard beendet.[/]")
 
 
+def cmd_overnight(hours: float = 16.0, min_delay: float = 8.0, max_delay: float = 16.0, export_interval: float = 30.0):
+    from scripts.overnight_runner import OvernightDiscoveryRunner
+    runner = OvernightDiscoveryRunner(
+        duration_hours=hours,
+        min_query_delay=min_delay,
+        max_query_delay=max_delay,
+        export_interval_minutes=export_interval
+    )
+    runner.run()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Lead Generation & Partnership Intent Engine (§ 7 UWG)")
     subparsers = parser.add_subparsers(dest="command")
@@ -439,6 +450,13 @@ def main():
     # funnel
     subparsers.add_parser("funnel", help="Zeigt den visuellen Discovery Conversion Funnel und die Plattform-Effizienz-Matrix")
 
+    # overnight
+    p_ov = subparsers.add_parser("overnight", help="Startet die mehrstündige autonome Discovery-Pipeline (z.B. 16h über Nacht)")
+    p_ov.add_argument("--hours", type=float, default=16.0, help="Laufzeit in Stunden (Standard: 16.0)")
+    p_ov.add_argument("--min-delay", type=float, default=8.0, help="Minimale Pause zwischen Abfragen in Sekunden")
+    p_ov.add_argument("--max-delay", type=float, default=16.0, help="Maximale Pause zwischen Abfragen in Sekunden")
+    p_ov.add_argument("--export-interval", type=float, default=30.0, help="Intervall für automatische Excel-Sicherungen in Minuten")
+
     args = parser.parse_args()
 
     if args.command == "test":
@@ -479,6 +497,8 @@ def main():
         cmd_optout(args.email)
     elif args.command == "dashboard":
         cmd_serve(args.port)
+    elif args.command == "overnight":
+        cmd_overnight(args.hours, args.min_delay, args.max_delay, args.export_interval)
     else:
         parser.print_help()
 

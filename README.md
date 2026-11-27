@@ -126,6 +126,7 @@ python cli.py stats
 | `python cli.py queries` | Gibt optimierte Google / YouTube Suchabfragen aus |
 | `python cli.py optout <email>` | Setzt eine E-Mail auf die dauerhafte Blacklist |
 | `python cli.py dashboard` | Startet den lokalen Webserver und öffnet das Dashboard im Browser |
+| `python cli.py overnight --hours 16` | Startet den 16-stündigen autonomen Discovery-Run über Nacht mit Standby-Sperre |
 
 ---
 

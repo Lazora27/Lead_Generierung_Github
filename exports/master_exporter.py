@@ -129,14 +129,15 @@ class MasterExporter:
 
     def export_csv(self, output_path: Optional[Path] = None) -> Path:
         """
-        Exports flat master leads CSV.
+        Exports flat master leads CSV and all companion CSV tables (Contacts, Leads, Communities).
         """
         target_path = output_path or (self.exports_dir / "creators_master_export.csv")
         with self.repo._get_connection() as conn:
-            df = pd.read_sql_query("""
+            # 1. Master Flat Creator Export
+            df_master = pd.read_sql_query("""
                 SELECT 
                     c.creator_id,
-                    c.canonical_name,
+                    c.canonical_name AS "creator_name",
                     c.first_name,
                     a.platform,
                     a.handle,
@@ -159,6 +160,71 @@ class MasterExporter:
                 LEFT JOIN creator_scores s ON c.creator_id = s.creator_id
                 ORDER BY s.overall_lead_score DESC NULLS LAST
             """, conn)
-            df.to_csv(str(target_path), index=False, encoding="utf-8-sig")
+            df_master.to_csv(str(target_path), index=False, encoding="utf-8-sig")
+
+            # 2. Verified Business Contacts Only (Enriched with 18+ Strategic Lead Metrics, Sorted by Reach)
+            contacts_path = self.exports_dir / "business_contacts.csv"
+            df_contacts = pd.read_sql_query("""
+                SELECT DISTINCT
+                    c.canonical_name AS "creator_name",
+                    bc.contact_type,
+                    bc.contact_value,
+                    a.platform,
+                    a.canonical_url AS "profile_url",
+                    p.follower_count,
+                    p.audience_reach_grade,
+                    s.lead_tier,
+                    ROUND(s.overall_lead_score, 1) AS "overall_score",
+                    COALESCE(t.trading_asset_class, 'MULTI_ASSET') AS "asset_class",
+                    ROUND(s.niche_relevance_score, 1) AS "niche_relevance",
+                    ROUND(s.commercial_alignment_score, 1) AS "commercial_alignment",
+                    ROUND(s.partnership_intent_score, 1) AS "intent_score",
+                    ROUND(s.free_collaboration_fit_score, 1) AS "free_collab_fit",
+                    ROUND(s.research_content_fit_score, 1) AS "research_fit",
+                    pf.prop_firm_name AS "best_prop_match",
+                    ROUND(pf.fit_score, 1) AS "prop_fit_score",
+                    pf.recommended_pitch AS "tailored_pitch",
+                    bc.source_url
+                FROM creator_business_contacts bc
+                JOIN creators c ON bc.creator_id = c.creator_id
+                LEFT JOIN creator_platform_accounts a ON c.creator_id = a.creator_id
+                LEFT JOIN creator_performance_snapshots p ON a.account_id = p.account_id
+                LEFT JOIN creator_scores s ON c.creator_id = s.creator_id
+                LEFT JOIN creator_topics t ON c.creator_id = t.creator_id
+                LEFT JOIN (
+                    SELECT creator_id, prop_firm_name, fit_score, recommended_pitch,
+                           ROW_NUMBER() OVER (PARTITION BY creator_id ORDER BY fit_score DESC) as rn
+                    FROM creator_prop_firm_fit
+                ) pf ON c.creator_id = pf.creator_id AND pf.rn = 1
+                WHERE bc.contact_type != 'TECHNICAL_FEED_OWNER'
+                GROUP BY bc.contact_value, c.creator_id
+                ORDER BY p.follower_count DESC NULLS LAST, s.overall_lead_score DESC NULLS LAST
+            """, conn)
+            df_contacts.to_csv(str(contacts_path), index=False, encoding="utf-8-sig")
+
+            # 2b. High-Authority VIP Leads (Min 5,000 Followers or Major Podcasts)
+            authorities_path = self.exports_dir / "high_reach_authorities.csv"
+            df_authorities = df_contacts[df_contacts["follower_count"] >= 5000].copy()
+            df_authorities.to_csv(str(authorities_path), index=False, encoding="utf-8-sig")
+
+            # 3. Connected Communities & Cross-Platform Network Edges (Enriched with Communities & Dynamic Confidence)
+            edges_path = self.exports_dir / "network_and_communities.csv"
+            df_edges = pd.read_sql_query("""
+                SELECT 
+                    c.canonical_name AS "creator_name",
+                    e.target_platform,
+                    e.target_handle,
+                    e.target_url,
+                    ROUND(e.confidence, 2) AS "confidence",
+                    comm.community_name,
+                    comm.member_count,
+                    COALESCE(comm.access_type, 'FREE') AS "access_type",
+                    e.discovered_at
+                FROM creator_network_edges e
+                JOIN creators c ON e.source_creator_id = c.creator_id
+                LEFT JOIN creator_communities comm ON c.creator_id = comm.creator_id AND e.target_platform = UPPER(comm.platform)
+                ORDER BY e.confidence DESC, e.target_platform ASC, c.canonical_name ASC
+            """, conn)
+            df_edges.to_csv(str(edges_path), index=False, encoding="utf-8-sig")
 
         return target_path

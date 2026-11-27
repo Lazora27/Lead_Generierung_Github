@@ -119,6 +119,69 @@ TAXONOMY_SEEDS = [
     # --- INTERNATIONAL: FRENCH (FR) ---
     ("PROP_TRADING", "Prop Trading France", 1.5, "fr"),
     ("PROP_TRADING", "Compte Finance Trading", 1.5, "fr"),
+
+    # --- USER EXPANSION: STOCKS & EQUITIES ---
+    ("STOCKS", "Stock Trading Strategy", 1.5, "en"),
+    ("STOCKS", "Penny Stocks Day Trading", 1.4, "en"),
+    ("STOCKS", "Earnings Season Stock Plays", 1.5, "en"),
+    ("STOCKS", "US Stock Market Analysis", 1.4, "en"),
+    ("STOCKS", "Small Cap Momentum Stocks", 1.4, "en"),
+    ("STOCKS", "Aktien Trading Analyse", 1.5, "de"),
+    ("STOCKS", "Daytrading Aktien Strategie", 1.5, "de"),
+
+    # --- USER EXPANSION: INDICES ---
+    ("INDICES", "SP500 Day Trading Strategy", 1.6, "en"),
+    ("INDICES", "Nasdaq 100 Trading Analysis", 1.6, "en"),
+    ("INDICES", "DAX 40 Trading Strategie", 1.7, "de"),
+    ("INDICES", "DAX Scalping Live", 1.6, "de"),
+    ("INDICES", "Dow Jones Live Trading", 1.4, "en"),
+    ("INDICES", "Russell 2000 Trading Setups", 1.4, "en"),
+
+    # --- USER EXPANSION: COMMODITIES ---
+    ("COMMODITIES", "Gold Trading Strategy XAUUSD", 1.6, "en"),
+    ("COMMODITIES", "Crude Oil Futures Trading WTI", 1.5, "en"),
+    ("COMMODITIES", "Silver Trading XAGUSD", 1.4, "en"),
+    ("COMMODITIES", "Gold Trading Deutsch", 1.5, "de"),
+    ("COMMODITIES", "Rohstoffe Trading Erfahrungen", 1.4, "de"),
+
+    # --- USER EXPANSION: ETF & INVESTING ---
+    ("ETF", "ETF Trading Strategies", 1.3, "en"),
+    ("ETF", "Leveraged ETF Trading TQQQ", 1.5, "en"),
+    ("ETF", "ETF Sparplan Analyse", 1.4, "de"),
+    ("ETF", "MSCI World ETF Analyse", 1.3, "de"),
+
+    # --- USER EXPANSION: BÖRSE & WALLSTREET ---
+    ("BOERSE_WALLSTREET", "Wall Street Trading Desk", 1.5, "en"),
+    ("BOERSE_WALLSTREET", "Institutional Order Flow Wall Street", 1.6, "en"),
+    ("BOERSE_WALLSTREET", "Frankfurter Börse Trading", 1.5, "de"),
+    ("BOERSE_WALLSTREET", "Hebelzertifikate Trading Strategie", 1.6, "de"),
+    ("BOERSE_WALLSTREET", "Optionsscheine Trading Lernen", 1.5, "de"),
+    ("BOERSE_WALLSTREET", "Börsenanalyse Täglich", 1.5, "de"),
+
+    # --- USER EXPANSION: AUTOMATED STRATEGIES & ALGO BOTS ---
+    ("AUTOMATED_STRATEGIES", "TradingView PineScript Strategy", 1.6, "en"),
+    ("AUTOMATED_STRATEGIES", "Automated Trading Bot MT5", 1.7, "en"),
+    ("AUTOMATED_STRATEGIES", "MQL4 MQL5 Expert Advisor", 1.7, "en"),
+    ("AUTOMATED_STRATEGIES", "Python Trading Bot Backtesting", 1.7, "en"),
+    ("AUTOMATED_STRATEGIES", "cTrader cBot Automated Trading", 1.5, "en"),
+    ("AUTOMATED_STRATEGIES", "Trading Bot Erfahrungen Deutsch", 1.6, "de"),
+    ("AUTOMATED_STRATEGIES", "Expert Advisor Test Deutsch", 1.6, "de"),
+
+    # --- USER EXPANSION: FUNDAMENTAL NEWS & MACRO ---
+    ("FUNDAMENTAL_NEWS", "Forex Economic Calendar Trading", 1.5, "en"),
+    ("FUNDAMENTAL_NEWS", "Trading Non Farm Payrolls NFP", 1.6, "en"),
+    ("FUNDAMENTAL_NEWS", "Fed Rate Decision FOMC Trading", 1.6, "en"),
+    ("FUNDAMENTAL_NEWS", "CPI Inflation Report Trading", 1.5, "en"),
+    ("FUNDAMENTAL_NEWS", "Wirtschaftskalender Trading Deutsch", 1.5, "de"),
+    ("FUNDAMENTAL_NEWS", "Trading News Live Analyse", 1.5, "de"),
+
+    # --- USER EXPANSION: ROLES & COMMUNITIES (Admin, Influencer, Siteowner) ---
+    ("ROLES_COMMUNITIES", "Trading Discord Community Admin", 1.7, "en"),
+    ("ROLES_COMMUNITIES", "Trading Telegram Channel Admin", 1.7, "en"),
+    ("ROLES_COMMUNITIES", "Trading Influencer Partnership", 1.8, "en"),
+    ("ROLES_COMMUNITIES", "Financial Blog Site Owner Contact", 1.6, "en"),
+    ("ROLES_COMMUNITIES", "Trading Coach Erfahrungen", 1.6, "de"),
+    ("ROLES_COMMUNITIES", "Trading Community Leiter Discord", 1.6, "de"),
 ]
 
 # Partnership & Outreach trigger phrases to combine with search queries
@@ -132,6 +195,13 @@ PARTNERSHIP_DISCOVERY_MODIFIERS = [
     "contact",
     "discord",
     "telegram",
+    "media kit",
+    "collaborate",
+    "kooperation",
+    "geschäftliche anfragen",
+    "partner werden",
+    "sponsor werden",
+    "kontakt impressum",
 ]
 
 

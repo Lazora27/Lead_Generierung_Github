@@ -61,9 +61,28 @@ class RecursiveDiscoveryEngine:
         self.repo = repo or MasterLeadRepository()
         self.max_recursion_depth = max_recursion_depth
 
-    def extract_network_links(self, text: str, source_creator_id: str) -> List[CreatorNetworkEdgeRecord]:
+    def compute_confidence(self, creator_name: Optional[str], platform: str, handle: str) -> float:
+        if not creator_name:
+            return 0.75
+        clean_name = re.sub(r'[^a-zA-Z0-9]', '', creator_name).lower()
+        clean_handle = re.sub(r'[^a-zA-Z0-9]', '', handle).lower()
+        if clean_name and (clean_name in clean_handle or clean_handle in clean_name):
+            return 0.98
+        name_tokens = set(re.findall(r'[a-zA-Z0-9]{3,}', creator_name.lower()))
+        handle_tokens = set(re.findall(r'[a-zA-Z0-9]{3,}', handle.lower()))
+        if name_tokens and handle_tokens and (name_tokens & handle_tokens):
+            return 0.92
+        if platform in ("DISCORD", "TELEGRAM"):
+            return 0.85
+        elif platform in ("WHOP", "SKOOL"):
+            return 0.88
+        elif platform in ("INSTAGRAM", "TWITTER_X", "TIKTOK"):
+            return 0.72
+        return 0.65
+
+    def extract_network_links(self, text: str, source_creator_id: str, creator_name: Optional[str] = None) -> List[CreatorNetworkEdgeRecord]:
         """
-        Scans unstructured text for external platform URLs and returns network edges.
+        Scans unstructured text for external platform URLs and returns network edges with dynamic confidence.
         """
         if not text:
             return []
@@ -85,13 +104,14 @@ class RecursiveDiscoveryEngine:
 
                 if full_url not in seen_urls:
                     seen_urls.add(full_url)
+                    conf = self.compute_confidence(creator_name, platform, handle_clean)
                     edges.append(CreatorNetworkEdgeRecord(
                         source_creator_id=source_creator_id,
                         edge_type="LINKS_TO",
                         target_url=full_url,
                         target_platform=platform,
                         target_handle=handle_clean,
-                        confidence=0.95
+                        confidence=conf
                     ))
 
         return edges
@@ -108,7 +128,7 @@ class RecursiveDiscoveryEngine:
         attaching cross-platform accounts, persisting edges, and returning child discovery targets.
         """
         creator_id = bundle.creator.creator_id
-        edges = self.extract_network_links(raw_text_corpus, creator_id)
+        edges = self.extract_network_links(raw_text_corpus, creator_id, creator_name=bundle.creator.canonical_name)
         bundle.network_edges.extend(edges)
 
         child_discovery_targets = []

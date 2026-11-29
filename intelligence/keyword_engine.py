@@ -182,7 +182,105 @@ TAXONOMY_SEEDS = [
     ("ROLES_COMMUNITIES", "Financial Blog Site Owner Contact", 1.6, "en"),
     ("ROLES_COMMUNITIES", "Trading Coach Erfahrungen", 1.6, "de"),
     ("ROLES_COMMUNITIES", "Trading Community Leiter Discord", 1.6, "de"),
+    # --- EXTENDED MULTI-DAY EXPANSION (2026-11-28) ---
+    ("PROP_FIRM_BRANDS", "BrightFunded", 1.5, "en"),
+    ("PROP_FIRM_BRANDS", "Maven Trading", 1.5, "en"),
+    ("PROP_FIRM_BRANDS", "AquaFunded", 1.5, "en"),
+    ("PROP_FIRM_BRANDS", "FXIFY", 1.5, "en"),
+    ("PROP_FIRM_BRANDS", "Instant Funding", 1.5, "en"),
+    ("PROP_FIRM_BRANDS", "Blueberry Funded", 1.4, "en"),
+    ("PROP_FIRM_BRANDS", "ThinkCapital", 1.4, "en"),
+    ("PROP_FIRM_BRANDS", "MyFundedFutures", 1.6, "en"),
+    ("PROP_FIRM_BRANDS", "Tradeify", 1.5, "en"),
+    ("PROP_FIRM_BRANDS", "Top One Trader", 1.4, "en"),
+    ("PROP_FIRM_BRANDS", "Lark Funding", 1.4, "en"),
+    ("PROP_FIRM_BRANDS", "FundedNext Futures", 1.6, "en"),
+    ("PROP_TRADING", "Prop Firm Comparison Review", 1.6, "en"),
+    ("PROP_TRADING", "Best Futures Prop Firm", 1.6, "en"),
+    ("PROP_TRADING", "Prop Firm Scaling Plan", 1.5, "en"),
+    ("PROP_TRADING", "Prop Firm Copy Trading", 1.5, "en"),
+    ("PROP_TRADING", "Prop Firm News Trading Rules", 1.5, "en"),
+    ("PROP_TRADING", "Fremdkapital Konto Anbieter", 1.6, "de"),
+    ("PROP_TRADING", "Prop Trading Auszahlung Nachweis", 1.6, "de"),
+    ("FUTURES", "ES Futures Scalping Strategy", 1.5, "en"),
+    ("FUTURES", "NQ Nasdaq Futures Live Trading", 1.6, "en"),
+    ("FUTURES", "Market Profile TPO Trading", 1.5, "en"),
+    ("FUTURES", "Sierra Chart Orderflow Setup", 1.5, "en"),
+    ("FUTURES", "NinjaTrader 8 Automated Strategy", 1.6, "en"),
+    ("FUTURES", "Jigsaw Trading DOM Orderflow", 1.4, "en"),
+    ("FOREX", "Forex Swing Trading Strategy", 1.4, "en"),
+    ("FOREX", "GBPUSD EURUSD Price Action", 1.4, "en"),
+    ("FOREX", "GBPJPY London Session Breakout", 1.4, "en"),
+    ("FOREX", "Liquidity Sweep Trading Strategy", 1.5, "en"),
+    ("FOREX", "Wyckoff Method Trading Forex", 1.4, "en"),
+    ("FOREX", "Elliott Wave Forex Analysis", 1.3, "en"),
+    ("FOREX", "W.D. Gann Trading Cycles", 1.4, "en"),
+    ("ALGO_QUANT", "QuantConnect Algorithmic Trading", 1.6, "en"),
+    ("ALGO_QUANT", "Backtrader Python Strategy", 1.5, "en"),
+    ("ALGO_QUANT", "Freqtrade Crypto Bot Python", 1.5, "en"),
+    ("ALGO_QUANT", "Walk Forward Optimization Trading", 1.6, "en"),
+    ("ALGO_QUANT", "Monte Carlo Simulation Trading", 1.5, "en"),
+    ("ALGO_QUANT", "Statistical Arbitrage Pairs Trading", 1.5, "en"),
+    ("ALGO_QUANT", "Hidden Markov Model Trading Regime", 1.5, "en"),
+    ("ALGO_QUANT", "Numba Python Fast Backtesting", 1.5, "en"),
+    ("ALGO_QUANT", "MQL5 Prop Firm EA", 1.7, "en"),
+    ("AUTOMATED_STRATEGIES", "MetaTrader 4 Expert Advisor", 1.6, "en"),
+    ("AUTOMATED_STRATEGIES", "TradingView Webhook Bot", 1.6, "en"),
+    ("AUTOMATED_STRATEGIES", "MT5 Copy Trader Software", 1.5, "en"),
+    ("AUTOMATED_STRATEGIES", "Handelsroboter MT5 Deutsch", 1.6, "de"),
+    ("STOCKS", "Options Trading 0DTE SPX", 1.5, "en"),
+    ("STOCKS", "Swing Trading US Stocks", 1.4, "en"),
+    ("STOCKS", "Momentum Scanner Day Trading", 1.4, "en"),
+    ("INDICES", "US30 Dow Jones Scalping", 1.5, "en"),
+    ("INDICES", "GER40 DAX Futures Trading", 1.6, "en"),
+    ("INDICES", "SPX500 Intraday Analysis", 1.5, "en"),
+    ("COMMODITIES", "XAUUSD Gold Scalping Strategy", 1.6, "en"),
+    ("COMMODITIES", "Natural Gas Futures Trading", 1.3, "en"),
+    ("ETF", "Covered Call ETF Strategy", 1.3, "en"),
+    ("BOERSE_WALLSTREET", "Börse Frankfurt Live Analyse", 1.5, "de"),
+    ("BOERSE_WALLSTREET", "Trading Journal Software Review", 1.5, "en"),
+    ("FUNDAMENTAL_NEWS", "Central Bank Interest Rate Trading", 1.5, "en"),
+    ("FUNDAMENTAL_NEWS", "EZB Zinsentscheid DAX Trading", 1.5, "de"),
+    ("TRADING_PSYCHOLOGY", "Funded Trader Risk Management", 1.6, "en"),
+    ("TRADING_PSYCHOLOGY", "Trading Disziplin Psychologie Deutsch", 1.5, "de"),
+    ("ROLES_COMMUNITIES", "Trading Newsletter Substack", 1.7, "en"),
+    ("ROLES_COMMUNITIES", "Quantitative Finance Podcast", 1.6, "en"),
+    ("ROLES_COMMUNITIES", "Prop Trading YouTube Channel", 1.7, "en"),
+    ("ROLES_COMMUNITIES", "Trading Börsenbrief Deutschland", 1.6, "de"),
+    ("ROLES_COMMUNITIES", "Finanz Podcast Kooperation", 1.7, "de"),
+    ("INVESTING", "Value Investing Research Blog", 1.3, "en"),
+    ("INVESTING", "Finanzielle Freiheit Podcast Deutsch", 1.4, "de"),
+    ("CRYPTO", "Solana Perps Trading Strategy", 1.3, "en"),
+    ("CRYPTO", "Krypto Trading Bot Erfahrungen", 1.5, "de"),
 ]
+
+EXTENDED_MODIFIERS_BY_LANG: Dict[str, List[str]] = {
+    "en": [
+        "for business inquiries", "business email", "partnerships",
+        "open for collaboration", "looking for partnerships", "sponsor",
+        "media kit", "affiliate", "discord", "telegram", "podcast",
+        "newsletter", "review", "payout", "strategy", "backtest",
+        "expert advisor", "contact", "community", "collab",
+    ],
+    "de": [
+        "kooperationsanfragen", "offen für kooperationen", "geschäftliche anfragen",
+        "business email", "impressum kontakt", "sponsoring", "partner werden",
+        "erfahrungen", "test", "discord", "telegram", "strategie",
+        "backtest", "podcast", "newsletter", "review", "analyse", "community",
+    ],
+    "es": [
+        "colaboraciones", "propuestas comerciales", "contacto", "patrocinio",
+        "discord", "telegram", "estrategia", "reseña", "podcast", "newsletter",
+    ],
+    "pt": [
+        "parcerias", "contato comercial", "colaborações", "patrocínio",
+        "discord", "telegram", "estratégia", "análise", "podcast",
+    ],
+    "fr": [
+        "partenariats", "contact professionnel", "collaborations", "sponsoring",
+        "discord", "telegram", "stratégie", "analyse", "podcast",
+    ],
+}
 
 # Partnership & Outreach trigger phrases to combine with search queries
 PARTNERSHIP_DISCOVERY_MODIFIERS = [
@@ -285,7 +383,8 @@ class KeywordIntelligenceEngine:
         category: Optional[str] = None,
         language: Optional[str] = None,
         with_intent_modifier: bool = True,
-        limit: int = 20
+        limit: int = 20,
+        use_extended_modifiers: bool = False
     ) -> List[Dict[str, Any]]:
         """
         Generates search queries for crawlers/extractors.
@@ -294,6 +393,7 @@ class KeywordIntelligenceEngine:
         keywords = self.get_keywords(category=category, language=language)
         queries: List[Dict[str, Any]] = []
         seen_queries = set()
+        mod_map = EXTENDED_MODIFIERS_BY_LANG if use_extended_modifiers else PARTNERSHIP_DISCOVERY_MODIFIERS_BY_LANG
 
         for kw in keywords[:limit]:
             term = kw["keyword_term"]
@@ -309,7 +409,7 @@ class KeywordIntelligenceEngine:
                 })
 
             if with_intent_modifier:
-                modifiers = PARTNERSHIP_DISCOVERY_MODIFIERS_BY_LANG.get(
+                modifiers = mod_map.get(
                     kw_lang, PARTNERSHIP_DISCOVERY_MODIFIERS[:3]
                 )
                 for mod in modifiers:

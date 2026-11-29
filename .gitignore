@@ -5,12 +5,16 @@ __pycache__/
 
 # SQLite Database & Local Data
 data/*.db
+data/*.db-wal
+data/*.db-shm
 data/*.sqlite
 data/*.sqlite3
 data/*.json
 exports/*.csv
 exports/*.xlsx
 exports/*.json
+exports/dach_kmu/
+.pytest_cache/
 
 # Environments
 .env
